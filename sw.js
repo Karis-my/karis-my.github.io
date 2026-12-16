@@ -8,7 +8,7 @@
  * Tiada data guru atau murid disimpan dalam Cache Storage.
  */
 'use strict';
-var VERSION = 'karis-shell-2.0';
+var VERSION = 'karis-shell-2.2';
 var SHELL = [
   './',
   'index.html',
@@ -33,8 +33,9 @@ var SHELL = [
 ];
 var SHELL_URLS = SHELL.map(function (p) { return new URL(p, self.registration.scope).href; });
 
+// cache: 'reload' — abaikan cache HTTP pelayar supaya versi cache baharu tidak terisi fail lama.
 self.addEventListener('install', function (event) {
-  event.waitUntil(caches.open(VERSION).then(function (c) { return c.addAll(SHELL); }).then(function () { return self.skipWaiting(); }));
+  event.waitUntil(caches.open(VERSION).then(function (c) { return c.addAll(SHELL.map(function (u) { return new Request(u, { cache: 'reload' }); })); }).then(function () { return self.skipWaiting(); }));
 });
 
 self.addEventListener('activate', function (event) {

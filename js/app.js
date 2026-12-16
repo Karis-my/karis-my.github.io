@@ -1279,7 +1279,7 @@
     }
     var root = $('#print-root');
     if (!root) { root = document.createElement('div'); root.id = 'print-root'; document.body.appendChild(root); }
-    root.innerHTML = '<table class="ptable"><thead><tr class="p-head"><th colspan="6">' + esc(h.schoolName) + ' · ' + esc(h.gradeLabel) + ' · ' + h.year + '</th></tr>' +
+    root.innerHTML = '<table class="ptable"><thead><tr class="p-title"><th colspan="6">RANCANGAN TAHUNAN PROGRAM PEMBENTUKAN KARAKTER</th></tr><tr class="p-head"><th colspan="6">' + esc(h.schoolName) + ' · ' + esc(h.gradeLabel) + ' · ' + h.year + '</th></tr>' +
       '<tr class="p-cols"><th class="p-mon">BULAN</th><th class="p-wk">MINGGU</th><th>ELEMEN TERAS</th><th>NILAI</th><th>SENARAI AMALAN</th><th class="p-rm">ANGGARAN PERUNTUKAN (RM)</th></tr></thead>' +
       '<tbody>' + rows + '</tbody><tfoot><tr><td colspan="6" class="p-foot"><img src="' + ASSET + 'karis-logo-utama.svg" alt="KARIS" width="14" height="14"> KARIS · Berdasarkan templat penataran (Simulasi Peranan GBK, slaid 12)</td></tr></tfoot></table>';
     document.body.classList.add('printing');
@@ -1418,7 +1418,7 @@
         var next = function () {
           if (i >= out.length) { prog.innerHTML = '<div class="alert ok">' + (d.dry ? 'Larian kering: ' : 'Selesai: ') + 'baharu ' + tot.inserted + ' · dikemas kini ' + tot.updated + ' · tiada perubahan ' + tot.unchanged + ' · tidak sah ' + (tot.invalid + bad) + '</div>'; return; }
           prog.innerHTML = '<p class="small">Memproses ' + Math.min(i + 500, out.length) + '/' + out.length + '…</p>';
-          return call('admin.schoolImport', { rows: out.slice(i, i + 500), source: d.source, attribution: d.attribution || undefined, dryRun: !!d.dry }, { write: true }).then(function (r) {
+          return call('admin.schoolImport', { rows: out.slice(i, i + 500), source: d.source, attribution: d.attribution || undefined, dryRun: !!d.dry, last: i + 500 >= out.length }, { write: true }).then(function (r) {
             if (!r.ok) { prog.innerHTML = '<div class="alert err">' + esc(r.message || 'Ralat.') + '</div>'; return; }
             tot.inserted += r.inserted; tot.updated += r.updated; tot.unchanged += r.unchanged; tot.invalid += r.invalid.length; i += 500; return next();
           });
