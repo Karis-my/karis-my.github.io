@@ -283,10 +283,11 @@
 
   // ------------------------------------------------------------ Kerangka + sidebar
   var GROUPS = {
-    A_DASHBOARD: ['A. Dashboard', 'kumpulan-a-dashboard'], B_PLANNING: ['B. Perancangan Pengajaran', 'kumpulan-b-perancangan'],
-    C_RESOURCES: ['C. Sumber Pembelajaran', 'kumpulan-c-sumber'], D_STUDENTS: ['D. Pengurusan Murid', 'kumpulan-d-murid'],
-    E_IMPLEMENTATION: ['E. Pelaksanaan Program', 'kumpulan-e-pelaksanaan'], F_REPORTS: ['F. Rumusan dan Laporan', 'kumpulan-f-rumusan-laporan'],
-    G_ACCOUNT: ['G. Akaun dan Langganan', 'kumpulan-g-akaun'], H_SUPER_ADMIN: ['H. Super Admin', 'kumpulan-h-super-admin']
+    // Label paparan (Iterasi 1C): huruf A–H hanya rujukan dalaman dokumen; "Perancangan" selaras KP17.
+    A_DASHBOARD: ['Dashboard', 'kumpulan-a-dashboard'], B_PLANNING: ['Perancangan', 'kumpulan-b-perancangan'],
+    C_RESOURCES: ['Sumber', 'kumpulan-c-sumber'], D_STUDENTS: ['Murid', 'kumpulan-d-murid'],
+    E_IMPLEMENTATION: ['Pelaksanaan', 'kumpulan-e-pelaksanaan'], F_REPORTS: ['Rumusan & Laporan', 'kumpulan-f-rumusan-laporan'],
+    G_ACCOUNT: ['Akaun', 'kumpulan-g-akaun'], H_SUPER_ADMIN: ['Super Admin', 'kumpulan-h-super-admin']
   };
   function renderShell() {
     var rail = load('karis.rail') === '1';
@@ -294,23 +295,26 @@
     app.innerHTML = '<div class="shell' + (rail ? ' rail' : '') + '" id="shell">' +
       '<aside class="sidebar" id="sidebar">' +
       '<div class="side-top"><span class="brand">' + LOCKUP + '</span><span class="brand-icon">' + APPICON + '</span>' +
-      '<button class="iconbtn desktop-only" id="railbtn" aria-label="Kecilkan atau kembangkan sidebar">' + icon(rail ? 'util-kembangkan' : 'util-kecilkan-sidebar') + '</button></div>' +
+      '<button class="iconbtn desktop-only" id="railbtn" aria-label="' + (rail ? 'Kembangkan sidebar' : 'Kecilkan sidebar') + '" data-tip="' + (rail ? 'Kembangkan sidebar' : 'Kecilkan sidebar') + '">' + icon(rail ? 'util-kembangkan' : 'util-kecilkan-sidebar') + '</button></div>' +
       '<nav class="mainnav" aria-label="Navigasi utama" id="nav"></nav>' +
-      '<div class="side-foot"><button class="mi install-mi' + (deferredInstall ? '' : ' hidden') + '" id="install-btn">' + '<img class="ic" src="' + ASSET + 'karis-ikon-aplikasi.svg" alt="">' + '<span class="label">Pasang aplikasi</span></button>' +
-      '<button class="mi" id="logout">' + icon('util-log-keluar') + '<span class="label">Log keluar</span></button></div>' +
+      '<div class="side-foot">' + userCard() + '<div id="footnav"></div>' +
+      '<button class="mi install-mi' + (deferredInstall ? '' : ' hidden') + '" id="install-btn" data-tip="Pasang aplikasi">' + '<img class="ic" src="' + ASSET + 'karis-ikon-aplikasi.svg" alt="">' + '<span class="label">Pasang aplikasi</span></button>' +
+      '<button class="mi" id="logout" data-tip="Log keluar">' + icon('util-log-keluar') + '<span class="label">Log keluar</span></button></div>' +
       '</aside>' +
       '<div class="main"><header class="topbar">' +
       '<button class="iconbtn mobile-only" id="menubtn" aria-label="Buka menu" aria-controls="sidebar" aria-expanded="false">' + icon('util-menu') + '</button>' +
       '<div class="title" id="pagetitle"></div><div id="yearslot"></div>' +
-      '<div class="who">' + esc(S.me.fullName) + '<br><span class="small">' + (S.me.role === 'SUPER_ADMIN' ? 'Super Admin' : 'Guru') + '</span></div>' +
       '</header><main class="content" id="content" tabindex="-1"></main></div></div>';
     $('#logout').onclick = logout;
     bindInstall();
     $('#railbtn').onclick = function () {
       var sh = $('#shell'); var on = !sh.classList.contains('rail');
       sh.classList.toggle('rail', on); store('karis.rail', on ? '1' : '0');
-      $('#railbtn').innerHTML = icon(on ? 'util-kembangkan' : 'util-kecilkan-sidebar');
+      var rb = $('#railbtn'), t = on ? 'Kembangkan sidebar' : 'Kecilkan sidebar';
+      rb.innerHTML = icon(on ? 'util-kembangkan' : 'util-kecilkan-sidebar'); rb.setAttribute('aria-label', t); rb.setAttribute('data-tip', t);
+      hideTip();
     };
+    bindTips($('#sidebar'));
     $('#menubtn').onclick = function () { openDrawer(true); };
     renderNav();
     renderYear();
@@ -325,17 +329,61 @@
   }
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { var sh = $('#shell'); if (sh && sh.classList.contains('drawer-open')) openDrawer(false); var m = $('.modal-bg'); if (m) closeModal(); } });
 
+  // Menu bawah sidebar (Iterasi 1C): Profil Guru dipindahkan ke sini; Bantuan belum dibina.
+  var FOOT_KEYS = ['PROFILE'];
+  var DASH_KEYS = ['DASHBOARD', 'SA_DASHBOARD'];
+  var HELP_ITEM = { key: 'HELP', group: 'FOOT', label: 'Bantuan', icon: 'util-bantuan', route: 'bantuan', state: 'OPEN', lockLabel: '' };
+  function userCard() {
+    var sub = S.dash && S.dash.subscription;
+    var line = S.me.role === 'SUPER_ADMIN' ? 'Super Admin' : (sub && sub.packageName ? 'Pakej ' + sub.packageName : 'Tiada langganan aktif');
+    var ini = String(S.me.fullName || '?').replace(/\(.*?\)/g, '').trim().split(/\s+/).filter(function (w) { return /^[A-Za-z]/.test(w) && !/^(bin|binti|a\/l|a\/p)$/i.test(w); })
+      .slice(0, 2).map(function (w) { return w.charAt(0).toUpperCase(); }).join('') || 'K';
+    return '<div class="ucard" data-tip="' + esc(S.me.fullName) + ' · ' + esc(line) + '"><span class="avatar" aria-hidden="true">' + esc(ini) + '</span>' +
+      '<span class="uinfo"><span class="uname">' + esc(S.me.fullName) + '</span><span class="usub">' + esc((S.me.username ? S.me.username + ' · ' : '') + line) + '</span></span></div>';
+  }
+  function isSoon(m) { var r = String(m.route || ''); return r.indexOf('modul/') === 0 || r.indexOf('sa-akan-datang/') === 0 || r === 'bantuan'; }
+
+  // Tooltip (mod kuncup, label dipotong). Elemen tetap supaya tidak dipotong oleh skrol sidebar; tiada gaya sebaris dalam HTML.
+  var tipEl = null;
+  function hideTip() { if (tipEl) tipEl.classList.remove('show'); }
+  function showTip(el) {
+    var shell = $('#shell'); if (!shell) return;
+    var lab = $('.label', el) || $('.uname', el);
+    var cut = lab && lab.scrollWidth > lab.clientWidth + 1;
+    var railOn = shell.classList.contains('rail') || (window.matchMedia('(min-width: 768px) and (max-width: 1199px)').matches && !shell.classList.contains('expanded'));
+    if (!railOn && !cut && el.id !== 'railbtn' && !el.classList.contains('dim')) return;
+    if (!tipEl) { tipEl = document.createElement('div'); tipEl.id = 'tip'; tipEl.setAttribute('role', 'tooltip'); document.body.appendChild(tipEl); }
+    tipEl.textContent = el.getAttribute('data-tip') || (lab ? lab.textContent : '');
+    var r = el.getBoundingClientRect();
+    tipEl.style.left = Math.round(r.right + 8) + 'px';
+    tipEl.style.top = Math.round(r.top + r.height / 2) + 'px';
+    tipEl.classList.add('show');
+  }
+  function bindTips(root) {
+    if (!root || root.__tips) return; root.__tips = true;
+    ['mouseover', 'focusin'].forEach(function (ev) {
+      root.addEventListener(ev, function (e) { var el = e.target.closest('[data-tip]'); if (el && root.contains(el)) showTip(el); else hideTip(); });
+    });
+    ['mouseleave', 'focusout', 'scroll'].forEach(function (ev) { root.addEventListener(ev, hideTip, true); });
+  }
+
   function renderNav() {
     var nav = $('#nav'); if (!nav) return;
     var groups = {};
-    S.nav.forEach(function (m) { (groups[m.group] = groups[m.group] || []).push(m); });
+    S.nav.forEach(function (m) { if (FOOT_KEYS.indexOf(m.key) < 0) (groups[m.group] = groups[m.group] || []).push(m); });
+    var foot = $('#footnav');
+    if (foot) foot.innerHTML = S.nav.filter(function (m) { return FOOT_KEYS.indexOf(m.key) >= 0; }).concat([HELP_ITEM]).map(navItem).join('');
+    // Dashboard (guru atau Super Admin) berdiri sendiri di atas tanpa label kumpulan; kumpulan lain sentiasa berlabel.
     var html = '';
+    S.nav.forEach(function (m) { if (DASH_KEYS.indexOf(m.key) >= 0) html += navItem(m); });
+    var mobile = window.matchMedia('(max-width: 767px)').matches;
     Object.keys(GROUPS).forEach(function (g) {
-      var items = groups[g]; if (!items) return;
+      var items = (groups[g] || []).filter(function (m) { return DASH_KEYS.indexOf(m.key) < 0; }); if (!items.length) return;
       var activeIn = items.some(function (m) { return navRoute(m) === S.route; });
-      if (g === 'A_DASHBOARD' && items.length === 1) { html += navItem(items[0]); return; }
-      var open = activeIn || S.expanded[g] !== false;
-      html += '<div class="grp"><button class="grp-btn" aria-expanded="' + open + '" data-g="' + g + '">' + icon(GROUPS[g][1], 'sm') +
+      var built = items.some(function (m) { return m.state !== 'LOCKED' && !isSoon(m); });
+      // Mudah alih: kumpulan tanpa menu siap dikuncupkan secara lalai (pilihan pengguna dihormati).
+      var open = activeIn || (S.expanded[g] === undefined ? !(mobile && !built) : S.expanded[g] !== false);
+      html += '<div class="grp"><button class="grp-btn" aria-expanded="' + open + '" data-g="' + g + '" title="' + esc(GROUPS[g][0]) + '">' +
         '<span>' + esc(GROUPS[g][0]) + '</span><svg class="ic sm chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>' +
         '<div class="grp-items"' + (open ? '' : ' hidden') + '>' + items.map(navItem).join('') + '</div></div>';
     });
@@ -347,14 +395,16 @@
         S.expanded[b.dataset.g] = open; store('karis.exp', JSON.stringify(S.expanded));
       };
     });
-    $all('.mi[data-route]', nav).forEach(function (b) { b.onclick = function () { go(b.dataset.route); }; });
+    $all('#sidebar .mi[data-route]').forEach(function (b) { b.onclick = function () { go(b.dataset.route); }; });
   }
   function navRoute(m) { return m.key === 'SA_SETTINGS' ? 'sa-tetapan' : m.route; }
   function navItem(m) {
-    var locked = m.state === 'LOCKED';
-    return '<button class="mi' + (locked ? ' locked' : '') + '" data-route="' + esc(navRoute(m)) + '" title="' + esc(m.label) + '"' +
-      (navRoute(m) === S.route ? ' aria-current="page"' : '') + '>' + icon(m.icon) + '<span class="label">' + esc(m.label) + '</span>' +
-      (locked ? '<span class="lock">' + icon('util-kunci', 'sm') + esc(m.lockLabel) + '</span>' : '') + '</button>';
+    var locked = m.state === 'LOCKED', soon = !locked && isSoon(m);
+    var tip = m.label + (locked ? ' — dikunci (pakej ' + m.lockLabel + ')' : soon ? ' — akan datang' : '');
+    var tag = locked ? '<span class="tag lock" aria-label="Dikunci, pakej ' + esc(m.lockLabel) + '">' + icon('util-kunci', 'sm') + '</span>'
+            : soon ? '<span class="tag soon" aria-label="Akan datang"><span class="dot" aria-hidden="true"></span></span>' : '';
+    return '<button class="mi' + (locked ? ' locked dim' : soon ? ' soon dim' : '') + '" data-route="' + esc(navRoute(m)) + '" data-tip="' + esc(tip) + '"' +
+      (navRoute(m) === S.route ? ' aria-current="page"' : '') + '>' + icon(m.icon) + '<span class="label">' + esc(m.label) + '</span>' + tag + '</button>';
   }
   function renderYear() {
     var slot = $('#yearslot'); if (!slot) return;
@@ -381,12 +431,12 @@
     S.route = route;
     openDrawer(false);
     renderNav();
-    var m = S.nav.filter(function (x) { return x.route === route || (x.key === 'SA_SETTINGS' && route === 'sa-tetapan'); })[0];
+    var m = S.nav.concat([HELP_ITEM]).filter(function (x) { return x.route === route || (x.key === 'SA_SETTINGS' && route === 'sa-tetapan'); })[0];
     $('#pagetitle').textContent = m ? m.label : '';
     var c = $('#content');
     c.innerHTML = '<div class="spinner" aria-label="Memuatkan"></div>';
     if (!initial) c.focus();
-    var key = route.indexOf('modul/') === 0 ? 'modul' : (route.indexOf('sa-akan-datang/') === 0 ? 'sa-soon' : route);
+    var key = route.indexOf('modul/') === 0 ? 'modul' : (route.indexOf('sa-akan-datang/') === 0 || route === 'bantuan' ? 'sa-soon' : route);
     (PAGES[key] || pageMissing)(m);
   }
   function content(html) { $('#content').innerHTML = html; }
@@ -459,7 +509,7 @@
         return call('profile.save', d, { write: true }).then(function (r) {
           if (!r.ok) return showErrors(form, r);
           version = r.version; toast('Profil disimpan.' + (r.warning ? ' ' + r.warning : ''));
-          var who = $('.topbar .who'); if (who) who.firstChild.textContent = d.fullName;
+          S.me.fullName = d.fullName; var un = $('.ucard .uname'); if (un) un.textContent = d.fullName;
         });
       });
       onSubmit($('#emailreq'), function (d, form) {
