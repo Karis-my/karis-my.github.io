@@ -16,7 +16,7 @@
   var ASSET = 'assets/';
   var LOCKUP = '<img src="' + ASSET + 'karis-lockup-mendatar.svg" alt="KARIS" width="207" height="48">';
   var APPICON = '<img src="' + ASSET + 'karis-ikon-aplikasi.svg" alt="KARIS" width="36" height="36">';
-  var S = { token: null, me: null, nav: [], years: null, route: '', dash: null, idleMin: 60, lastAct: Date.now(), expanded: {} };
+  var S = { token: null, me: null, nav: [], years: null, route: '', dash: null, idleMin: 60, lastAct: Date.now(), openGrp: null, pageSeq: 0 };
   var app = document.getElementById('app');
 
   // ------------------------------------------------------------ Utiliti
@@ -39,9 +39,12 @@
   function call(action, payload, opts) {
     opts = opts || {};
     S.lastAct = Date.now();
+    var seq = S.pageSeq;
     return API.call(action, payload, { token: S.token, write: !!opts.write }).then(function (res) {
       if (res && res.code === 'SESSION_EXPIRED' && S.token) { endSession('Sesi anda telah tamat. Sila log masuk semula.'); throw res; }
       if (res && res.code === 'MUST_CHANGE_PASSWORD') { renderMustChange(); throw res; }
+      // Iterasi 3B: respons bacaan bagi halaman yang telah ditinggalkan tidak dipaparkan (elak kandungan halaman lain tertulis ganti).
+      if (!opts.write && seq !== S.pageSeq) return new Promise(function () {});
       return res;
     });
   }
@@ -259,7 +262,7 @@
       if (!res.ok) return renderLogin(res.message, 'err');
       S.me = res.me;
       if (res.me.mustChange) return renderMustChange();
-      S.nav = res.nav || []; S.years = res.years || null; S.dash = res.dashboard; S.idleMin = res.idleMinutes || 60;
+      S.nav = res.nav || []; S.years = res.years || null; S.dash = res.dashboard; S.sub = res.dashboard && res.dashboard.subscription; S.idleMin = res.idleMinutes || 60;
       S.lastAct = Date.now();
       renderShell();
       go(S.me.role === 'SUPER_ADMIN' ? 'sa-dashboard' : 'dashboard', true);
@@ -287,7 +290,7 @@
   };
   function renderShell() {
     var rail = load('karis.rail') === '1';
-    try { S.expanded = JSON.parse(load('karis.exp') || '{}'); } catch (e) { S.expanded = {}; }
+    S.openGrp = load('karis.grp') || null; // akordion sidebar: satu kumpulan terbuka (sessionStorage)
     app.innerHTML = '<div class="shell' + (rail ? ' rail' : '') + '" id="shell">' +
       '<aside class="sidebar" id="sidebar">' +
       '<div class="side-top"><span class="brand">' + LOCKUP + '</span><span class="brand-icon">' + APPICON + '</span>' +
@@ -299,8 +302,8 @@
       '</aside>' +
       '<div class="main"><header class="topbar">' +
       '<button class="iconbtn mobile-only" id="menubtn" aria-label="Buka menu" aria-controls="sidebar" aria-expanded="false">' + icon('util-menu') + '</button>' +
-      '<div class="title" id="pagetitle"></div><div id="yearslot"></div>' +
-      '</header><main class="content" id="content" tabindex="-1"></main></div></div>';
+      '<div class="title" id="pagetitle"></div>' +
+      '</header><div id="yearbar" class="yearbar" role="status" hidden></div><main class="content" id="content" tabindex="-1"></main></div></div>';
     $('#logout').onclick = logout;
     bindInstall();
     $('#railbtn').onclick = function () {
@@ -308,9 +311,10 @@
       sh.classList.toggle('rail', on); store('karis.rail', on ? '1' : '0');
       var rb = $('#railbtn'), t = on ? 'Kembangkan sidebar' : 'Kecilkan sidebar';
       rb.innerHTML = icon(on ? 'util-kembangkan' : 'util-kecilkan-sidebar'); rb.setAttribute('aria-label', t); rb.setAttribute('data-tip', t);
-      hideTip();
+      hideTip(); hideFly(); renderNav();
     };
     bindTips($('#sidebar'));
+    bindFly($('#sidebar'));
     $('#menubtn').onclick = function () { openDrawer(true); };
     renderNav();
     renderYear();
@@ -330,8 +334,9 @@
   var DASH_KEYS = ['DASHBOARD', 'SA_DASHBOARD'];
   var HELP_ITEM = { key: 'HELP', group: 'FOOT', label: 'Bantuan', icon: 'util-bantuan', route: 'bantuan', state: 'OPEN', lockLabel: '' };
   function userCard() {
-    var sub = S.dash && S.dash.subscription;
+    var sub = S.sub;
     var line = S.me.role === 'SUPER_ADMIN' ? 'Super Admin' : (sub && sub.packageName ? 'Pakej ' + sub.packageName : 'Tiada langganan aktif');
+    if (S.me.role !== 'SUPER_ADMIN' && S.years && S.years.selected) line += ' · ' + S.years.selected; // Iterasi 3B: tahun aktif
     var ini = String(S.me.fullName || '?').replace(/\(.*?\)/g, '').trim().split(/\s+/).filter(function (w) { return /^[A-Za-z]/.test(w) && !/^(bin|binti|a\/l|a\/p)$/i.test(w); })
       .slice(0, 2).map(function (w) { return w.charAt(0).toUpperCase(); }).join('') || 'K';
     return '<div class="ucard" data-tip="' + esc(S.me.fullName) + ' · ' + esc(line) + '"><span class="avatar" aria-hidden="true">' + esc(ini) + '</span>' +
@@ -346,8 +351,7 @@
     var shell = $('#shell'); if (!shell) return;
     var lab = $('.label', el) || $('.uname', el);
     var cut = lab && lab.scrollWidth > lab.clientWidth + 1;
-    var railOn = shell.classList.contains('rail') || (window.matchMedia('(min-width: 768px) and (max-width: 1199px)').matches && !shell.classList.contains('expanded'));
-    if (!railOn && !cut && el.id !== 'railbtn' && !el.classList.contains('dim')) return;
+    if (!railOn() && !cut && el.id !== 'railbtn' && !el.classList.contains('dim')) return;
     if (!tipEl) { tipEl = document.createElement('div'); tipEl.id = 'tip'; tipEl.setAttribute('role', 'tooltip'); document.body.appendChild(tipEl); }
     tipEl.textContent = el.getAttribute('data-tip') || (lab ? lab.textContent : '');
     var r = el.getBoundingClientRect();
@@ -363,35 +367,99 @@
     ['mouseleave', 'focusout', 'scroll'].forEach(function (ev) { root.addEventListener(ev, hideTip, true); });
   }
 
+  /** Mod kuncup: desktop "rail" atau tablet 768–1199 px; bukan laci mudah alih. */
+  function railOn() {
+    var sh = $('#shell'); if (!sh || window.matchMedia('(max-width: 767px)').matches) return false;
+    return sh.classList.contains('rail') || (window.matchMedia('(min-width: 768px) and (max-width: 1199px)').matches && !sh.classList.contains('expanded'));
+  }
+  function navGroups() {
+    var groups = {};
+    S.nav.forEach(function (m) { if (FOOT_KEYS.indexOf(m.key) < 0 && DASH_KEYS.indexOf(m.key) < 0) (groups[m.group] = groups[m.group] || []).push(m); });
+    return groups;
+  }
+  function grpOfRoute(groups, route) {
+    var hit = null;
+    Object.keys(groups).forEach(function (g) { if (groups[g].some(function (m) { return navRoute(m) === route; })) hit = g; });
+    return hit;
+  }
+  /** Penanda tajuk kumpulan: sama dengan subtajuk jika SEMUA subtajuk belum dibina (akan datang) atau dikunci. */
+  function grpTag(items) {
+    var locked = items.filter(function (m) { return m.state === 'LOCKED'; }).length;
+    var marked = items.filter(function (m) { return m.state === 'LOCKED' || isSoon(m); }).length;
+    if (marked < items.length) return '';
+    if (locked === items.length) return '<span class="tag lock" aria-label="Semua dikunci">' + icon('util-kunci', 'sm') + '</span>';
+    return '<span class="tag soon" aria-label="Akan datang"><span class="dot" aria-hidden="true"></span></span>';
+  }
+  // Iterasi 3B: sidebar akordion — tajuk utama kumpulan sahaja secara lalai; satu kumpulan terbuka pada satu masa.
   function renderNav() {
     var nav = $('#nav'); if (!nav) return;
-    var groups = {};
-    S.nav.forEach(function (m) { if (FOOT_KEYS.indexOf(m.key) < 0) (groups[m.group] = groups[m.group] || []).push(m); });
+    var groups = navGroups();
     var foot = $('#footnav');
     if (foot) foot.innerHTML = S.nav.filter(function (m) { return FOOT_KEYS.indexOf(m.key) >= 0; }).concat([HELP_ITEM]).map(navItem).join('');
-    // Dashboard (guru atau Super Admin) berdiri sendiri di atas tanpa label kumpulan; kumpulan lain sentiasa berlabel.
     var html = '';
     S.nav.forEach(function (m) { if (DASH_KEYS.indexOf(m.key) >= 0) html += navItem(m); });
-    var mobile = window.matchMedia('(max-width: 767px)').matches;
+    var cur = grpOfRoute(groups, S.route);
+    if (cur && S.navRoute !== S.route) { S.openGrp = cur; store('karis.grp', cur); } // kumpulan halaman semasa dibuka automatik
+    S.navRoute = S.route;
+    var rail = railOn(); S.lastRail = rail;
     Object.keys(GROUPS).forEach(function (g) {
-      var items = (groups[g] || []).filter(function (m) { return DASH_KEYS.indexOf(m.key) < 0; }); if (!items.length) return;
-      var activeIn = items.some(function (m) { return navRoute(m) === S.route; });
-      var built = items.some(function (m) { return m.state !== 'LOCKED' && !isSoon(m); });
-      // Mudah alih: kumpulan tanpa menu siap dikuncupkan secara lalai (pilihan pengguna dihormati).
-      var open = activeIn || (S.expanded[g] === undefined ? !(mobile && !built) : S.expanded[g] !== false);
-      html += '<div class="grp"><button class="grp-btn" aria-expanded="' + open + '" data-g="' + g + '" title="' + esc(GROUPS[g][0]) + '">' +
-        '<span>' + esc(GROUPS[g][0]) + '</span><svg class="ic sm chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>' +
-        '<div class="grp-items"' + (open ? '' : ' hidden') + '>' + items.map(navItem).join('') + '</div></div>';
+      var items = groups[g]; if (!items || !items.length) return;
+      var open = !rail && S.openGrp === g, id = 'grp-' + g.toLowerCase();
+      var gt = grpTag(items), tip = GROUPS[g][0] + (gt ? (gt.indexOf('lock') > 0 ? ' — dikunci' : ' — akan datang') : '');
+      html += '<div class="grp' + (cur === g ? ' has-cur' : '') + '"><button class="grp-btn" type="button" aria-expanded="' + open + '" aria-controls="' + id + '" data-g="' + g + '" data-fly-tip="' + esc(tip) + '">' +
+        icon(GROUPS[g][1], 'gic') + '<span class="glabel">' + esc(GROUPS[g][0]) + '</span>' + gt +
+        '<svg class="ic sm chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>' +
+        '<div class="grp-items" id="' + id + '" role="group" aria-label="' + esc(GROUPS[g][0]) + '"' + (open ? '' : ' hidden') + '>' + items.map(navItem).join('') + '</div></div>';
     });
     nav.innerHTML = html;
     $all('.grp-btn', nav).forEach(function (b) {
       b.onclick = function () {
-        var open = b.getAttribute('aria-expanded') !== 'true';
-        b.setAttribute('aria-expanded', open); b.nextElementSibling.hidden = !open;
-        S.expanded[b.dataset.g] = open; store('karis.exp', JSON.stringify(S.expanded));
+        if (railOn()) { toggleFly(b); return; }
+        var g = b.dataset.g, open = b.getAttribute('aria-expanded') !== 'true';
+        $all('.grp-btn', nav).forEach(function (x) { x.setAttribute('aria-expanded', 'false'); $('#' + x.getAttribute('aria-controls')).hidden = true; });
+        if (open) { b.setAttribute('aria-expanded', 'true'); $('#' + b.getAttribute('aria-controls')).hidden = false; }
+        S.openGrp = open ? g : null; store('karis.grp', S.openGrp);
       };
     });
     $all('#sidebar .mi[data-route]').forEach(function (b) { b.onclick = function () { go(b.dataset.route); }; });
+  }
+
+  // Menu terapung (mod kuncup): klik atau hover pada ikon tajuk utama memaparkan subtajuk.
+  var flyEl = null, flyBtn = null, flyTimer = null;
+  function hideFly() {
+    clearTimeout(flyTimer);
+    if (flyEl) { flyEl.hidden = true; flyEl.innerHTML = ''; }
+    if (flyBtn) { flyBtn.setAttribute('aria-expanded', 'false'); flyBtn = null; }
+  }
+  function showFly(b, focusFirst) {
+    clearTimeout(flyTimer);
+    if (!railOn()) return;
+    if (!flyEl) {
+      flyEl = document.createElement('div'); flyEl.id = 'flyout'; flyEl.className = 'flyout'; flyEl.hidden = true; document.body.appendChild(flyEl);
+      flyEl.addEventListener('mouseenter', function () { clearTimeout(flyTimer); });
+      flyEl.addEventListener('mouseleave', function () { flyTimer = setTimeout(hideFly, 250); });
+      flyEl.addEventListener('keydown', function (e) { if (e.key === 'Escape') { var bb = flyBtn; hideFly(); if (bb) bb.focus(); } });
+      flyEl.addEventListener('focusout', function (e) { var t = e.relatedTarget; if (t && !flyEl.contains(t) && t !== flyBtn) hideFly(); });
+    }
+    if (flyBtn && flyBtn !== b) flyBtn.setAttribute('aria-expanded', 'false');
+    var g = b.dataset.g, items = navGroups()[g] || [];
+    flyEl.innerHTML = '<div class="fly-h">' + esc(GROUPS[g][0]) + '</div>' + items.map(navItem).join('');
+    flyEl.setAttribute('aria-label', GROUPS[g][0]); flyEl.setAttribute('role', 'group');
+    var r = b.getBoundingClientRect();
+    flyEl.style.left = Math.round(r.right + 8) + 'px';
+    flyEl.style.top = Math.round(Math.max(8, Math.min(r.top, window.innerHeight - 60 - items.length * 44))) + 'px';
+    flyEl.hidden = false; flyBtn = b; b.setAttribute('aria-expanded', 'true');
+    $all('.mi[data-route]', flyEl).forEach(function (x) { x.onclick = function () { hideFly(); go(x.dataset.route); }; });
+    if (focusFirst) { var f = $('.mi', flyEl); if (f) f.focus(); }
+  }
+  function toggleFly(b) { if (flyBtn === b && flyEl && !flyEl.hidden) hideFly(); else showFly(b, true); }
+  function bindFly(root) {
+    if (!root || root.__fly) return; root.__fly = true;
+    root.addEventListener('mouseover', function (e) { var b = e.target.closest('.grp-btn'); if (b && railOn()) showFly(b, false); });
+    root.addEventListener('mouseout', function (e) { if (e.target.closest('.grp-btn') && flyBtn) flyTimer = setTimeout(hideFly, 250); });
+    document.addEventListener('click', function (e) { if (flyEl && !flyEl.hidden && !e.target.closest('#flyout') && !e.target.closest('.grp-btn')) hideFly(); });
+    var rz = null;
+    window.addEventListener('resize', function () { hideFly(); clearTimeout(rz); rz = setTimeout(function () { if (railOn() !== S.lastRail) renderNav(); }, 150); });
   }
   function navRoute(m) { return m.key === 'SA_SETTINGS' ? (S.route === 'sa-sekolah' ? 'sa-sekolah' : 'sa-tetapan') : m.route; }
   function navItem(m) {
@@ -402,26 +470,54 @@
     return '<button class="mi' + (locked ? ' locked dim' : soon ? ' soon dim' : '') + '" data-route="' + esc(navRoute(m)) + '" data-tip="' + esc(tip) + '"' +
       (navRoute(m) === S.route ? ' aria-current="page"' : '') + '>' + icon(m.icon) + '<span class="label">' + esc(m.label) + '</span>' + tag + '</button>';
   }
+  /** Iterasi 3B (KP14 dipinda): pemilih tahun dipindahkan ke Profil Guru → "Tahun aktif". Jalur nipis jika tahun aktif ≠ tahun semasa. */
   function renderYear() {
-    var slot = $('#yearslot'); if (!slot) return;
-    if (!S.years || !S.years.options.length) { slot.innerHTML = ''; return; }
-    slot.innerHTML = '<label class="yearsel"><span class="small muted">Tahun</span><select id="yearsel" aria-label="Pilih tahun">' +
+    var bar = $('#yearbar');
+    var uc = $('.ucard'); if (uc && S.me) uc.outerHTML = userCard();
+    if (!bar) return;
+    var y = S.years, opt = y ? y.options.filter(function (o) { return o.year === y.selected; })[0] : null;
+    if (!y || !y.current || y.selected === y.current) { bar.hidden = true; bar.innerHTML = ''; return; }
+    bar.innerHTML = '<span>Anda melihat data <b>' + esc(y.selected) + '</b>' + (opt && opt.readOnly ? ' · Baca sahaja' : '') + '</span>' +
+      '<button class="linkbtn" type="button" id="yearback">Tukar ke ' + esc(y.current) + '</button>';
+    bar.hidden = false;
+    $('#yearback').onclick = function () { setYear(y.current); };
+  }
+  function yearOpt(yr) { return S.years ? S.years.options.filter(function (o) { return o.year === yr; })[0] : null; }
+  /** Tukar tahun aktif (disimpan di pelayan, KP14.8). Pulangkan Promise<boolean>. */
+  function setYear(y) {
+    y = Number(y);
+    if (!S.years || y === S.years.selected) return Promise.resolve(true);
+    if ((S.route === 'rancangan-tahunan' && RT.dirty) || (S.route === 'borang-isi' && BF.dirty)) {
+      if (!window.confirm('Perubahan belum disimpan akan hilang. Teruskan?')) return Promise.resolve(false);
+    }
+    return call('year.select', { year: y }, { write: true }).then(function (res) {
+      if (!res.ok) { toast(res.message); return false; }
+      S.years.selected = y; RT.dirty = false; BF.dirty = false;
+      toast('Tahun aktif: ' + y + (res.readOnly ? ' (baca sahaja)' : '') + '.');
+      renderYear();
+      var r = S.route;
+      if (r === 'kelas-jadual') go('kelas');
+      else if (r === 'borang-isi') go('borang');
+      else if (['dashboard', 'rancangan-tahunan', 'kelas', 'borang', 'profil'].indexOf(r) >= 0) go(r);
+      return true;
+    });
+  }
+  /** Bahagian "Tahun aktif" dalam Profil Guru. */
+  function yearSettingHtml() {
+    if (!S.years || !S.years.options.length) return '';
+    return '<div class="section" id="yearset"><h2>Tahun aktif</h2>' +
+      '<p class="small muted">Menentukan data yang dipaparkan dalam Dashboard, Rancangan Tahunan, Pengurusan Kelas dan Borang Pelaksanaan Aktiviti. ' +
+      'Pilihan: tahun semasa dan dua tahun lepas (baca sahaja)' + (S.years.options.some(function (o) { return o.year > S.years.current; }) ? ', serta tahun hadapan' : '') +
+      '. Tahun tanpa data tidak boleh dipilih. Setiap kali log masuk, tahun aktif kembali kepada tahun semasa.</p>' +
+      '<div class="field yearfield"><label for="f-activeYear">Tahun aktif</label><select id="f-activeYear">' +
       S.years.options.map(function (o) {
         return '<option value="' + o.year + '"' + (o.year === S.years.selected ? ' selected' : '') + (o.active ? '' : ' disabled') + '>' +
-          o.year + (o.note ? ' — ' + esc(o.note) : '') + '</option>';
-      }).join('') + '</select></label>';
-    $('#yearsel').onchange = function (e) {
-      var y = Number(e.target.value);
-      if (S.route === 'rancangan-tahunan' && RT.dirty && !window.confirm('Perubahan belum disimpan akan hilang. Teruskan?')) { e.target.value = S.years.selected; return; }
-      call('year.select', { year: y }, { write: true }).then(function (res) {
-        if (!res.ok) { toast(res.message); e.target.value = S.years.selected; return; }
-        S.years.selected = y; toast('Tahun ' + y + (res.readOnly ? ' (baca sahaja)' : '') + ' dipilih.');
-        if (S.route === 'dashboard') pageDashboard();
-        if (S.route === 'rancangan-tahunan') { RT.dirty = false; rtLoad({}); }
-        if (S.route === 'kelas' || S.route === 'kelas-jadual') go('kelas');
-        if (S.route === 'borang' || S.route === 'borang-isi') { BF.dirty = false; go('borang'); }
-      });
-    };
+          o.year + (o.year === S.years.current ? ' — tahun semasa' : '') + (o.note ? ' — ' + esc(o.note) : '') + (o.active ? '' : ' (tiada data)') + '</option>';
+      }).join('') + '</select></div></div>';
+  }
+  function bindYearSetting() {
+    var sel = $('#f-activeYear'); if (!sel) return;
+    sel.onchange = function () { var v = Number(sel.value); setYear(v).then(function (ok) { if (!ok && S.years) sel.value = S.years.selected; }); };
   }
 
   // ------------------------------------------------------------ Penghala halaman
@@ -432,8 +528,8 @@
     if (S.route === 'rancangan-tahunan') RT.dirty = false;
     if (S.route === 'borang-isi' && route !== S.route && BF.dirty && !window.confirm('Perubahan borang belum disimpan akan hilang. Teruskan?')) return;
     if (S.route === 'borang-isi') BF.dirty = false;
-    S.route = route;
-    openDrawer(false);
+    S.route = route; S.pageSeq++;
+    openDrawer(false); hideFly();
     renderNav();
     var m = S.nav.concat([HELP_ITEM]).filter(function (x) { return x.route === route || (x.key === 'SA_SETTINGS' && (route === 'sa-tetapan' || route === 'sa-sekolah')); })[0];
     $('#pagetitle').textContent = m ? m.label : '';
@@ -470,14 +566,14 @@
       $all('[data-go]').forEach(function (b) { b.onclick = function () { go(b.dataset.go); }; });
     };
     if (S.dash) { var d = S.dash; S.dash = null; return render(d); }
-    call('dashboard.load').then(function (res) { if (!res.ok) return errorBox(res); S.years = res.years; renderYear(); render(res.dashboard); });
+    call('dashboard.load').then(function (res) { if (!res.ok) return errorBox(res); S.years = res.years; S.sub = res.dashboard && res.dashboard.subscription; renderYear(); render(res.dashboard); });
   }
 
   /** Kad liputan Rancangan Tahunan (menggantikan kad "Modul"; Iterasi 2). */
   function planCard(a) {
     var head = '<div class="card plancard"><h3>' + icon('menu-rpt') + 'Rancangan Tahunan ' + esc(a ? a.year : '') + '</h3>';
     if (!a || a.locked) return head + '<p class="small muted">Liputan amalan dipaparkan selepas langganan aktif.</p><button class="btn sm" data-go="pakej">Lihat pakej</button></div>';
-    if (!a.plans.length) return head + '<p class="small muted">Belum ada rancangan. Rancang 42 amalan bagi setiap tahun/tingkatan (12/9/12/9).</p><button class="btn sm" data-go="rancangan-tahunan">Mula merancang</button></div>';
+    if (!a.plans.length) return head + '<p class="small muted">Belum ada Rancangan Tahunan. Rancangan adalah pilihan: Borang Pelaksanaan Aktiviti boleh diisi terus daripada katalog amalan.</p><button class="btn sm" data-go="rancangan-tahunan">Cipta rancangan</button></div>';
     var st = { DRAFT: 'Draf', FINAL: 'Muktamad', SUPERSEDED: 'Diganti' };
     return head + a.plans.map(function (x) {
       var b = x.byElement || {};
@@ -494,7 +590,7 @@
       if (!res.ok) return errorBox(res);
       var p = res.profile, f = res.form;
       var stOpts = f.states.map(function (s) { return { value: s.code, label: s.name }; });
-      content('<div class="section"><h2>Maklumat profil</h2><p class="small muted">Nama pengguna: <b>' + esc(p.username) + '</b> (tidak boleh diubah)</p>' +
+      content(yearSettingHtml() + '<div class="section"><h2>Maklumat profil</h2><p class="small muted">Nama pengguna: <b>' + esc(p.username) + '</b> (tidak boleh diubah)</p>' +
         '<form id="prof" novalidate><div class="form-alert hidden" role="alert"></div><div class="grid2">' +
         field({ name: 'fullName', label: 'Nama penuh', value: p.fullName, required: true }) +
         field({ name: 'schoolLevel', label: 'Tahap persekolahan (KP16)', type: 'select', value: p.schoolLevel, options: [{ value: 'SR', label: 'Sekolah Rendah (SR)' }, { value: 'SM', label: 'Sekolah Menengah (SM)' }], hint: 'Pertukaran hanya mempengaruhi rekod baharu' }) +
@@ -510,6 +606,7 @@
         '<button class="btn primary" type="submit">Sahkan e-mel</button></form></div>' +
         '<div class="section"><h2>Tukar kata laluan</h2><p class="small muted">Selepas kata laluan ditukar, semua sesi ditamatkan dan anda perlu log masuk semula.</p>' + changePwForm() + '</div>');
       var version = p.version;
+      bindYearSetting();
       var stSel = $('#f-state'); // Kumpulan A/B tidak dipaparkan (KP13 → FASA KEMUDIAN); nilai sedia ada dikekalkan pelayan
       bindSchoolPicker({ action: 'school.search', states: f.states, getState: function () { return stSel.value; }, getLevel: function () { return $('#f-schoolLevel').value; },
         onPick: function (sc) { if (sc.state && stSel.value !== sc.state) stSel.value = sc.state; } });
