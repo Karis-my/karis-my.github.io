@@ -269,7 +269,7 @@ td .actions { display: flex; gap: 6px; flex-wrap: wrap; }
   .content { padding: var(--s4) var(--s3); }
   .hero { padding: var(--s4); border-radius: var(--r-lg); }
 }
-@media print { .sidebar, .topbar, .env-ribbon { display: none !important; } body { background: #fff; } }
+@media print { .sidebar, .topbar, .env-ribbon, .noprint, #toast, #offline { display: none !important; } body { background: #fff; } .section { box-shadow: none; border: 0; } }
 
 /* ---------- PWA (Iterasi 1B) ---------- */
 html.pending { visibility: hidden; } /* anti-bingkai: dipaparkan oleh js/app.js hanya jika bukan dalam bingkai (PD-1B-5) */
@@ -290,3 +290,98 @@ html.pending { visibility: hidden; } /* anti-bingkai: dipaparkan oleh js/app.js 
 @media (max-width: 560px) { .setting-row { grid-template-columns: 1fr; } }
 @media (display-mode: standalone) { .topbar { padding-top: calc(var(--s3) + env(safe-area-inset-top)); } }
 
+
+/* ---------- Iterasi 2: pemilih sekolah, katalog, Rancangan Tahunan ---------- */
+.schoolpick .sp-chosen { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 12px; background: #fff; }
+.sp-res { display: grid; gap: 4px; margin-top: 6px; max-height: 300px; overflow: auto; }
+.sp-item { display: grid; text-align: left; gap: 2px; font: inherit; background: #fff; border: 1.5px solid var(--line); border-radius: 10px; padding: 8px 10px; cursor: pointer; min-height: 44px; }
+.sp-item:hover, .sp-item:focus-visible { border-color: var(--purple); background: #FBFAFF; }
+.sp-item.sp-unl { border-style: dashed; }
+.att { margin: 6px 0 0; font-size: .75rem; }
+.toggle { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; font-weight: 500; white-space: nowrap; }
+.toggle input { width: 18px; height: 18px; accent-color: var(--purple); }
+.pcode { color: var(--slate); font-size: .78em; font-variant-numeric: tabular-nums; margin-right: 2px; }
+.ok-t { color: var(--ok); font-weight: 600; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.tab { font: inherit; font-size: .85rem; font-weight: 600; border: 1.5px solid var(--line); background: #fff; color: var(--ink); border-radius: 999px; padding: 6px 14px; min-height: 36px; cursor: pointer; }
+.tab.on { background: var(--grad-pill); color: var(--purple-deep); border-color: transparent; }
+.page-tabs { margin-bottom: 16px; }
+
+/* Katalog: susun atur seperti modul (elemen | nilai | amalan mengikut tahun) */
+table.cat { border-collapse: collapse; font-size: .82rem; min-width: 760px; }
+table.cat th, table.cat td { border: 1px solid #CFC9E6; padding: 6px 7px; vertical-align: top; text-transform: none; letter-spacing: 0; white-space: normal; }
+table.cat thead th { text-align: center; color: var(--ink); background: #F1EFF8; font-size: .75rem; }
+table.cat .c-stage { background: #E9E4FF; }
+table.cat .c-yr.y1 { background: #E1F0FF; } table.cat .c-yr.y2 { background: #FFF1DB; } table.cat .c-yr.y3 { background: #E3F6EE; }
+table.cat tbody th { color: var(--ink); background: #FBFAFF; font-weight: 600; font-size: .8rem; width: 120px; }
+table.cat tbody th.c-el { background: #F1EFF8; width: 110px; text-align: center; vertical-align: middle; }
+.cat-title { font-size: .95rem; text-align: center; }
+.cat-sheet { overflow: hidden; }
+
+/* Rancangan Tahunan */
+.rt-actions { margin-bottom: 0; }
+.rt-cov { position: sticky; top: 72px; z-index: 10; padding: 12px 16px; }
+.cov-top { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; }
+.cov-top > div:first-child { display: grid; }
+.cov-top .kpi { font-size: 1.6rem; line-height: 1.1; }
+.cov-els { display: grid; grid-template-columns: repeat(4, minmax(120px, 1fr)); gap: 8px 14px; flex: 1; }
+.cov-el { display: grid; grid-template-columns: 1fr auto; gap: 2px 6px; align-items: center; }
+.cov-el .bar { grid-column: 1 / -1; }
+.bar { height: 6px; background: #EEEBF7; border-radius: 99px; overflow: hidden; }
+.bar.big { height: 8px; margin-top: 10px; }
+.bar-f { display: block; height: 100%; width: 0; background: var(--grad-brand); border-radius: 99px; }
+.cov-miss { margin-top: 8px; font-size: .85rem; }
+.cov-miss summary { cursor: pointer; }
+.cov-miss ul { margin: 6px 0 0; padding-left: 20px; max-height: 160px; overflow: auto; }
+.rt-body { display: grid; grid-template-columns: minmax(280px, 360px) 1fr; gap: 16px; align-items: start; }
+.rt-left { position: sticky; top: 190px; max-height: calc(100vh - 210px); overflow: auto; padding: 14px; }
+.rt-right { padding: 14px; min-width: 0; }
+.vgrp h3 { font-size: .85rem; margin: 12px 0 6px; color: var(--purple-deep); }
+.pr { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: start; padding: 6px 4px; border-bottom: 1px solid var(--line); font-size: .84rem; cursor: pointer; }
+.pr input { width: 18px; height: 18px; margin-top: 1px; accent-color: var(--purple); }
+.pr.unplanned .pr-t { font-weight: 600; }
+.rt-hint { margin-bottom: 8px; min-height: 22px; }
+table.rt-grid { font-size: .84rem; }
+table.rt-grid th, table.rt-grid td { padding: 6px; }
+table.rt-grid tr.mend td, table.rt-grid tr.mend th { border-bottom: 2px solid #CFC9E6; }
+.rt-month { vertical-align: middle; text-transform: none; letter-spacing: 0; color: var(--ink); background: #FBFAFF; }
+.rt-wk { width: 44px; text-align: center; color: var(--slate); }
+.rt-cell { min-width: 260px; }
+.rt-rm { width: 110px; }
+.rt-act { width: 70px; }
+.chip { position: relative; border-radius: 10px; padding: 6px 28px 6px 8px; margin-bottom: 4px; background: #F6F4FD; border-left: 4px solid var(--purple); }
+.chip.e2 { border-left-color: var(--blue); } .chip.e3 { border-left-color: var(--teal); } .chip.e4 { border-left-color: var(--orange); }
+.chip-sub { color: var(--slate); font-size: .75rem; }
+.chip-x { position: absolute; right: 2px; top: 2px; width: 28px; height: 28px; border: 0; background: none; color: var(--slate); font-size: 1.1rem; cursor: pointer; border-radius: 8px; }
+.chip-x:hover { background: var(--err-bg); color: var(--err); }
+.rm-in { min-height: 36px !important; padding: 4px 8px !important; margin-bottom: 4px; text-align: right; }
+.rm-v { min-height: 36px; text-align: right; padding: 6px 0; }
+@media (max-width: 1100px) { .rt-body { grid-template-columns: 1fr; } .rt-left { position: static; max-height: 420px; } .cov-els { grid-template-columns: repeat(2, minmax(120px, 1fr)); } }
+@media (max-width: 767px) { .rt-cov { top: 56px; } .rt-rm { width: 90px; } }
+.plancard .pc-row { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.plancard .pc-top { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
+.plancard .pc-n { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; }
+.plancard .btn { margin-top: 10px; }
+
+/* Cetakan Rancangan Tahunan: templat GBK slaid 12, A4 landskap (window.print; tiada pustaka luar) */
+#print-root { display: none; }
+@media print {
+  @page { size: A4 landscape; margin: 10mm; }
+  body.printing > *:not(#print-root) { display: none !important; }
+  body.printing #print-root { display: block; }
+  body.printing { background: #fff !important; background-image: none !important; font-size: 8pt; }
+  .ptable { width: 100%; border-collapse: collapse; font-family: var(--font); font-size: 7.5pt; line-height: 1.25; }
+  .ptable th, .ptable td { border: 0.6pt solid #000; padding: 1.5pt 3pt; vertical-align: top; text-align: left; color: #000; text-transform: none; letter-spacing: 0; white-space: normal; }
+  .ptable .p-head th { border: 0; font-size: 10pt; font-weight: 700; text-align: center; padding-bottom: 4pt; }
+  .ptable .p-cols th { background: #D9D2F5 !important; font-weight: 700; text-align: center; vertical-align: middle; font-size: 7.5pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .ptable .p-mon { width: 13mm; text-align: center; vertical-align: middle; font-weight: 700; }
+  .ptable .p-wk { width: 11mm; text-align: center; }
+  .ptable .p-rm { width: 26mm; text-align: right; }
+  .ptable tr { break-inside: avoid; page-break-inside: avoid; }
+  .ptable tr.mstart td { border-top-width: 1pt; }
+  .ptable .pl + .pl { border-top: 0.4pt dotted #777; margin-top: 1pt; padding-top: 1pt; }
+  .ptable tfoot td { border: 0; padding-top: 4pt; font-size: 6.5pt; color: #444; }
+  .ptable tfoot img { width: 10pt; height: 10pt; vertical-align: middle; }
+  table.cat { font-size: 7pt; min-width: 0; }
+  .cat-sheet { break-after: page; }
+}
