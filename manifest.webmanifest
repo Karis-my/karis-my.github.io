@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "KARIS (DEV)",
+  "name": "KARIS",
   "short_name": "KARIS",
-  "description": "KARIS — sistem automasi dan pemantauan pembentukan karakter untuk guru. Persekitaran DEV, data rekaan. Bukan produk rasmi KPM.",
+  "description": "KARIS — sistem automasi dan pemantauan pembentukan karakter untuk guru. Bukan produk rasmi KPM.",
   "lang": "ms",
   "dir": "ltr",
   "start_url": "./",

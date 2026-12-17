@@ -158,7 +158,7 @@
       if (!f.ok) return renderLogin(f.message, 'err');
       regForm = f;
       authShell('<h1 class="h-reg">Daftar akaun guru</h1>' +
-        '<p class="muted small">Akaun aktif serta-merta. Fungsi berbayar dibuka selepas pembayaran disahkan.</p>' +
+        '<p class="muted small">Akaun aktif serta-merta. ' + (f.pilot ? 'Fasa perintis — akses pakej diberikan oleh pentadbir.' : 'Fungsi berbayar dibuka selepas pembayaran disahkan.') + '</p>' +
         '<form id="reg" novalidate><div class="form-alert hidden" role="alert"></div>' +
         '<div class="grid2">' +
         field({ name: 'username', label: 'Nama pengguna', autocomplete: 'username', hint: '4–30 aksara: huruf, nombor, titik, garis bawah', required: true }) +
@@ -172,7 +172,8 @@
         field({ name: 'password', label: 'Kata laluan', type: 'password', autocomplete: 'new-password', hint: 'Minimum 10 aksara', required: true }) +
         field({ name: 'password2', label: 'Sahkan kata laluan', type: 'password', autocomplete: 'new-password', required: true }) +
         '</div>' +
-        '<div class="field"><div class="notice" id="privacy-text">' + esc(f.privacyText) + '</div></div>' +
+        '<div class="field"><h2 class="h-sub">Notis privasi</h2>' + (f.privacyLabel ? '<p class="small"><span class="badge warn">' + esc(f.privacyLabel) + '</span></p>' : '') +
+        '<div class="notice pre privacy-box" id="privacy-text" tabindex="0" role="region" aria-label="Notis privasi">' + esc(f.privacyText) + '</div></div>' +
         '<div class="field check"><input type="checkbox" id="f-privacyAccepted" name="privacyAccepted"><label for="f-privacyAccepted">Saya telah membaca dan bersetuju dengan notis privasi (versi ' + esc(f.privacyVersion) + ').</label></div>' +
         '<div class="error" id="f-privacyAccepted-err"></div>' +
         '<button class="btn primary block" type="submit">Daftar</button></form>' +
@@ -554,6 +555,7 @@
       var yr = S.years ? S.years.options.filter(function (o) { return o.year === S.years.selected; })[0] : null;
       content('<section class="hero"><h1>Selamat datang, ' + esc(p.fullName) + '</h1><p>' + esc(p.schoolName) + (p.state ? ' · ' + esc(p.state) : '') +
         ' · Tahun ' + esc(S.years ? S.years.selected : '') + (yr && yr.readOnly ? ' (baca sahaja)' : '') + '</p></section>' +
+        noticeCards(d.notices) +
         '<div class="cards">' +
         '<div class="card"><h3>' + icon('menu-pakej-langganan') + 'Langganan</h3><p><span class="badge ' + sl[1] + '">' + esc(sl[0]) + '</span> ' + esc(sub.packageName || '') + '</p>' +
         (sub.endDate ? '<p class="small muted">Tamat: ' + fmtDate(sub.endDate) + '</p>' : '<p class="small muted">Fungsi berbayar dikunci sehingga pembayaran disahkan.</p>') +
@@ -565,11 +567,33 @@
         '<div class="section"><h2>Sumber pembelajaran</h2><p class="muted">Contoh aktiviti rasmi Modul Bimbingan Guru, Kandungan KARIS dan ciptaan anda sendiri.</p>' +
         '<div class="actions"><button class="btn sm" data-go="bank-aktiviti">Bank Aktiviti</button> <button class="btn sm" data-go="bank-lembaran-kerja">Bank Lembaran Kerja</button></div></div>');
       bindFormCards();
+      bindNoticeCards();
       setWidths($('#content'));
       $all('[data-go]').forEach(function (b) { b.onclick = function () { go(b.dataset.go); }; });
     };
     if (S.dash) { var d = S.dash; S.dash = null; return render(d); }
     call('dashboard.load').then(function (res) { if (!res.ok) return errorBox(res); S.years = res.years; S.sub = res.dashboard && res.dashboard.subscription; renderYear(); render(res.dashboard); });
+  }
+
+  /** Iterasi 5: notis pemadaman data 90/30/7 hari dan pengesahan (FR-RET-07/10). Kandungan = bilangan rekod sahaja. */
+  function noticeCards(list) {
+    list = (list || []).filter(function (n) { return !n.read || n.stage === 'D7'; });
+    if (!list.length) return '';
+    return '<div class="section notices" aria-label="Notis pemadaman data">' + list.map(function (n) {
+      return '<div class="alert ' + (n.stage === 'CONFIRMED' ? 'info' : 'warn') + ' notice-ret" data-nid="' + esc(n.id) + '"><b>' + esc(n.title) + '</b>' +
+        '<div class="pre small">' + esc(n.text) + '</div>' +
+        (n.read ? '' : '<button class="btn sm" data-nread="' + esc(n.id) + '">Tandakan dibaca</button>') + '</div>';
+    }).join('') + '</div>';
+  }
+  function bindNoticeCards() {
+    $all('[data-nread]').forEach(function (b) {
+      b.onclick = function () {
+        b.disabled = true;
+        call('notice.read', { id: b.dataset.nread }, { write: true }).then(function (res) {
+          if (res.ok) { b.remove(); toast('Notis ditandakan dibaca.'); } else { b.disabled = false; toast(res.message || 'Ralat.'); }
+        });
+      };
+    });
   }
 
   /** Kad liputan Rancangan Tahunan (menggantikan kad "Modul"; Iterasi 2). */
@@ -607,8 +631,11 @@
         '<form id="emailconf" novalidate class="mt12' + (p.pendingEmail ? '' : ' hidden') + '"><div class="form-alert hidden" role="alert"></div>' +
         field({ name: 'code', label: 'Kod 6 digit daripada e-mel baharu', extra: ' inputmode="numeric" maxlength="6"' }) +
         '<button class="btn primary" type="submit">Sahkan e-mel</button></form></div>' +
-        '<div class="section"><h2>Tukar kata laluan</h2><p class="small muted">Selepas kata laluan ditukar, semua sesi ditamatkan dan anda perlu log masuk semula.</p>' + changePwForm() + '</div>');
+        '<div class="section"><h2>Tukar kata laluan</h2><p class="small muted">Selepas kata laluan ditukar, semua sesi ditamatkan dan anda perlu log masuk semula.</p>' + changePwForm() + '</div>' +
+        '<div class="section"><h2>Notis privasi</h2><p class="small muted">Anda bersetuju dengan notis privasi versi ' + esc(p.privacyVersion || '-') + ' semasa pendaftaran.</p>' +
+        '<button class="btn sm" data-go="privasi">Baca notis privasi</button></div>');
       var version = p.version;
+      bindGo();
       bindYearSetting();
       var stSel = $('#f-state'); // Kumpulan A/B tidak dipaparkan (KP13 → FASA KEMUDIAN); nilai sedia ada dikekalkan pelayan
       bindSchoolPicker({ action: 'school.search', states: f.states, getState: function () { return stSel.value; }, getLevel: function () { return $('#f-schoolLevel').value; },
@@ -665,20 +692,23 @@
         (c.endDate ? ' · ' + fmtDate(c.startDate) + ' hingga ' + fmtDate(c.endDate) : '') + '</p>' +
         (c.status !== 'ACTIVE' ? '<p class="small muted">Anda masih boleh log masuk, melihat profil dan menghantar bukti pembayaran. Fungsi berbayar dikunci di pelayan sehingga pembayaran disahkan.</p>' : '') + '</div>' +
         '<div class="section"><h2>Pakej</h2><div class="pkgs">' + r.packages.map(function (p) {
-          return '<div class="pkg"><div class="badge pri">' + esc(p.name) + '</div><div class="price">' + rm(p.price) + '</div><div class="small muted">' + p.months + ' bulan</div></div>';
+          return '<div class="pkg' + (p.comingSoon ? ' soon' : '') + '"><div class="badge pri">' + esc(p.name) + '</div>' +
+            (p.comingSoon ? '<div class="price muted">Akan datang</div>' : '<div class="price">' + rm(p.price) + '</div><div class="small muted">' + p.months + ' bulan</div>') + '</div>';
         }).join('') + '</div><p class="small muted mt10">Harga ialah cadangan awal (Blueprint 9.1).</p></div>' +
-        '<div class="section"><h2>Arahan pembayaran</h2><div class="notice pre nomax">' + esc(r.instructions) + '</div></div>' +
+        (r.paymentEnabled ? '<div class="section"><h2>Arahan pembayaran</h2><div class="notice pre nomax">' + esc(r.instructions) + '</div></div>' +
         '<div class="section"><h2>Hantar bukti pembayaran</h2><form id="pay" novalidate><div class="form-alert hidden" role="alert"></div><div class="grid2">' +
-        field({ name: 'packageId', label: 'Pakej', type: 'select', placeholder: 'Pilih pakej', options: r.packages.map(function (p) { return { value: p.id, label: p.name + ' — ' + rm(p.price) }; }), required: true }) +
+        field({ name: 'packageId', label: 'Pakej', type: 'select', placeholder: 'Pilih pakej', options: r.packages.filter(function (p) { return !p.comingSoon; }).map(function (p) { return { value: p.id, label: p.name + ' — ' + rm(p.price) }; }), required: true }) +
         field({ name: 'amount', label: 'Amaun dibayar (RM)', type: 'number', extra: ' step="0.01" min="0.01"', required: true }) +
         field({ name: 'paymentDate', label: 'Tarikh bayaran', type: 'date', extra: ' max="' + esc(r.today) + '"', required: true }) +
         field({ name: 'transactionRef', label: 'Rujukan transaksi', hint: 'Jangan masukkan nombor akaun atau kad penuh', extra: ' maxlength="100"', required: true }) +
         '</div><div class="field"><label for="f-file">Bukti (PNG, JPEG atau PDF; maksimum 5 MB)</label><input id="f-file" name="file" type="file" accept=".png,.jpg,.jpeg,.pdf,image/png,image/jpeg,application/pdf"><div class="error" id="f-file-err"></div></div>' +
-        '<button class="btn primary" type="submit">Hantar bukti</button></form></div>' +
+        '<button class="btn primary" type="submit">Hantar bukti</button></form></div>'
+        : '<div class="section"><div class="alert info"><b>' + esc(r.pilotMessage) + '.</b> Pembayaran belum dibuka. Hubungi pentadbir KARIS untuk akses pakej Basic.</div></div>') +
         '<div class="section"><h2>Sejarah langganan</h2>' + (r.subscriptions.length ? '<div class="tablewrap"><table><thead><tr><th>Pakej</th><th>Mula</th><th>Tamat</th><th>Status</th></tr></thead><tbody>' +
         r.subscriptions.map(function (s) { return '<tr><td>' + esc(s.packageName) + '</td><td>' + fmtDate(s.start) + '</td><td>' + fmtDate(s.end) + '</td><td>' + esc(s.adminStatus) + '</td></tr>'; }).join('') +
         '</tbody></table></div>' : '<p class="muted">Tiada langganan.</p>') + '</div>');
       var pk = $('#f-packageId');
+      if (!pk) return;
       pk.onchange = function () { var p = r.packages.filter(function (x) { return x.id === pk.value; })[0]; if (p) $('#f-amount').value = p.price.toFixed(2); };
       onSubmit($('#pay'), function (d, form) {
         var file = $('#f-file').files[0];
@@ -807,7 +837,7 @@
     call('admin.teacherSubs', { teacherId: saSubsFor }).then(function (r) {
       if (!r.ok) { saSubsFor = ''; return errorBox(r); }
       var c = r.current, sl = SUB_LABEL[c.status] || [c.status, ''];
-      var pkOpts = r.packages.map(function (p) { return { value: p.id, label: p.name + ' (' + rm(p.price) + ')' }; });
+      var pkOpts = r.packages.filter(function (p) { return p.grantable !== false; }).map(function (p) { return { value: p.id, label: p.name + ' (' + rm(p.price) + ')' }; });
       content('<div class="section"><div class="toolbar"><h2 class="flex1">' + esc(r.teacher.fullName) + '</h2><button class="btn sm" id="other">Guru lain</button></div>' +
         '<p><span class="badge ' + sl[1] + '">' + esc(sl[0]) + '</span> ' + esc(c.packageName) + (c.endDate ? ' hingga ' + fmtDate(c.endDate) : '') + '</p>' +
         '<div class="tablewrap"><table><thead><tr><th>Pakej</th><th>Mula</th><th>Tamat</th><th>Status</th><th>Sebab pelarasan</th><th></th></tr></thead><tbody>' +
@@ -950,6 +980,89 @@
           });
         });
       });
+    });
+  };
+
+  // ------------------------------------------------------------ Notis privasi (Iterasi 5; pautan Profil)
+  PAGES.privasi = function () {
+    $('#pagetitle').textContent = 'Notis Privasi';
+    call('public.privacy').then(function (r) {
+      if (!r.ok) return errorBox(r);
+      content('<div class="section"><h2>Notis privasi KARIS</h2><p class="small muted">Versi ' + esc(r.version) + (r.effectiveDate ? ' · berkuat kuasa ' + fmtDate(r.effectiveDate) : '') + '</p>' +
+        (r.label ? '<p><span class="badge warn">' + esc(r.label) + '</span></p>' : '') +
+        '<div class="notice pre nomax">' + esc(r.text) + '</div><div class="actions mt12"><button class="btn sm" data-go="profil">Kembali ke Profil</button></div></div>');
+      bindGo();
+    });
+  };
+
+  // ------------------------------------------------------------ Super Admin: Penyimpanan Data (Iterasi 5; FR-RET-06, PD-5-11)
+  var RUN_LABEL = { COMPLETED: ['Selesai', 'ok'], COMPLETED_WITH_ERRORS: ['Selesai dengan ralat', 'err'], RUNNING: ['Sedang berjalan', 'warn'] };
+  PAGES['sa-penyimpanan'] = function () {
+    call('admin.retention').then(function (r) {
+      if (!r.ok) return errorBox(r);
+      var reasonF = function (n) { return field({ name: 'reason', label: 'Sebab (wajib, jejak audit)', extra: ' maxlength="300"' }).replace(/f-reason/g, 'f-' + n + '-reason'); };
+      var ns = Object.keys(r.noticeStats || {}).sort().reverse();
+      content('<div class="section"><h2>Ringkasan</h2><div class="tablewrap"><table><tbody>' +
+        '<tr><th>Tarikh semasa</th><td>' + fmtDate(r.now) + '</td></tr>' +
+        '<tr><th>Pemadaman tahunan seterusnya</th><td>' + fmtDate(r.nextPurge) + ' — data tahun ' + r.nextPurgeDataYear + ' dan sebelumnya</td></tr>' +
+        '<tr><th>Data luput masih wujud</th><td>' + (r.expiredExists ? '<span class="badge err">Ya (tahun ' + r.expiredYear + ' dan sebelumnya)</span>' : '<span class="badge ok">Tiada</span>') + '</td></tr>' +
+        '<tr><th>Mod penyelenggaraan</th><td>' + esc(r.maintenance) + (r.jobRunning ? ' · <span class="badge warn">Kerja pemadaman sedang berjalan</span>' : '') + '</td></tr>' +
+        '</tbody></table></div></div>' +
+        '<div class="section"><h2>Mod perintis dan pembayaran</h2>' +
+        '<form id="payf" class="setting-row" novalidate><div><div class="form-alert hidden" role="alert"></div><p>Pembayaran: <span class="badge ' + (r.paymentEnabled ? 'ok' : 'warn') + '">' + (r.paymentEnabled ? 'Dibuka' : 'Ditutup — Fasa perintis') + '</span> · Pakej boleh diberi: <b>' + esc(r.grantable.join(', ')) + '</b></p>' +
+        '<p class="small muted">Apabila ditutup, guru melihat "Fasa perintis — akses diberikan oleh pentadbir" dan arahan pembayaran tidak dihantar.</p>' +
+        reasonF('pay') + '</div><div><button class="btn primary" type="submit">' + (r.paymentEnabled ? 'Tutup pembayaran' : 'Buka pembayaran') + '</button></div></form>' +
+        '<form id="insf" novalidate><div class="form-alert hidden" role="alert"></div><div class="field"><label for="f-ins">Arahan pembayaran (dihantar kepada pengguna log masuk sahaja apabila pembayaran dibuka)</label>' +
+        '<textarea id="f-ins" name="value" rows="9" maxlength="3000">' + esc(r.paymentInstructions) + '</textarea><div class="hint">Butiran bank diisi di sini sahaja; ia tidak disimpan dalam repositori.</div><div class="error" id="f-ins-err"></div></div>' +
+        reasonF('ins') + '<button class="btn" type="submit">Simpan arahan</button></form></div>' +
+        '<div class="section"><h2>Notis privasi</h2><p class="small muted">Versi ' + esc(r.privacy.version) + (r.privacy.label ? ' · ' + esc(r.privacy.label) : '') + '</p>' +
+        '<form id="pdf-f" class="setting-row" novalidate><div><div class="form-alert hidden" role="alert"></div><div class="grid2">' +
+        field({ name: 'value', label: 'Tarikh kuat kuasa', type: 'date', value: r.privacy.effectiveDate }).replace(/f-value/g, 'f-pd-value') + reasonF('pd') + '</div></div>' +
+        '<div><button class="btn" type="submit">Simpan tarikh</button></div></form></div>' +
+        '<div class="section"><h2>Sandaran</h2><p class="small muted">Sandaran harian disimpan 35 hari. Selepas pemadaman tahunan, sandaran yang mengandungi data luput dipadam.</p>' +
+        '<button class="btn" id="bk-now">Sandar sekarang</button>' +
+        (r.backups.length ? '<div class="tablewrap mt12"><table><thead><tr><th>Tarikh</th><th>Jenis</th><th>Fail</th><th>Diputar</th><th>Keputusan</th></tr></thead><tbody>' +
+          r.backups.map(function (b) { return '<tr><td>' + fmtTs(b.finish) + '</td><td>' + esc(b.kind) + '</td><td>' + b.files + '</td><td>' + b.rotated + '</td><td><span class="badge ' + (b.result === 'SUCCESS' ? 'ok' : 'err') + '">' + esc(b.result) + '</span></td></tr>'; }).join('') +
+          '</tbody></table></div>' : '<p class="muted mt12">Belum ada sandaran.</p>') +
+        '<p class="small muted mt10">Folder sandaran: ' + (r.folders.length ? r.folders.map(function (f) { return esc(f.name); }).join(', ') : 'tiada') + '</p></div>' +
+        '<div class="section"><h2>Larian pemadaman</h2>' + (r.runs.length ? '<div class="tablewrap"><table><thead><tr><th>Mula</th><th>Tahun</th><th>Pencetus</th><th>Status</th><th>Fail</th><th>Ralat</th><th>Pengesahan</th></tr></thead><tbody>' +
+          r.runs.map(function (x) { var l = RUN_LABEL[x.status] || [x.status, '']; return '<tr><td>' + fmtTs(x.start) + '</td><td>' + x.purgeYear + '</td><td>' + esc(x.trigger) + '</td><td><span class="badge ' + l[1] + '">' + esc(l[0]) + '</span></td><td>' + x.files + '</td><td>' + x.errors + '</td><td>' + (x.zeroExpired && x.zeroOrphans ? 'Sifar luput, sifar yatim' : '-') + '</td></tr>'; }).join('') +
+          '</tbody></table></div>' : '<p class="muted">Belum ada larian.</p>') + '</div>' +
+        '<div class="section"><h2>Notis pemadaman</h2>' + (ns.length ? '<div class="tablewrap"><table><thead><tr><th>Tahun pemadaman · peringkat</th><th>Notis</th><th>E-mel dihantar</th><th>Dibaca</th></tr></thead><tbody>' +
+          ns.map(function (k) { var v = r.noticeStats[k]; return '<tr><td>' + esc(k) + '</td><td>' + v.total + '</td><td>' + v.emailSent + '</td><td>' + v.read + '</td></tr>'; }).join('') + '</tbody></table></div>' : '<p class="muted">Belum ada notis.</p>') + '</div>' +
+        '<div class="section"><h2>Pemadaman manual</h2><p class="small muted">Hanya data yang telah luput mengikut jam pelayan (tahun ' + r.expiredYear + ' dan sebelumnya). Dua langkah: kod e-mel baharu, kemudian taip <b>PADAM ' + r.expiredYear + '</b> dan sebab.</p>' +
+        (r.expiredExists || r.jobRunning ? '<button class="btn danger" id="pg-req">Minta kod pengesahan</button><div id="pg-step2"></div>' : '<p><span class="badge ok">Tiada data luput.</span></p>') + '</div>');
+      var flag = function (form, payload, msg) {
+        return call('admin.flagSet', payload, { write: true }).then(function (res) {
+          if (!res.ok) return showErrors(form, res);
+          toast(msg); go('sa-penyimpanan');
+        });
+      };
+      onSubmit($('#payf'), function (d, form) { return flag(form, { key: 'PAYMENT_ENABLED', value: !r.paymentEnabled, reason: $('#f-pay-reason').value }, 'Tetapan pembayaran disimpan.'); });
+      onSubmit($('#insf'), function (d, form) { return flag(form, { key: 'PAYMENT_INSTRUCTIONS', value: $('#f-ins').value, reason: $('#f-ins-reason').value }, 'Arahan pembayaran disimpan.'); });
+      onSubmit($('#pdf-f'), function (d, form) { return flag(form, { key: 'PRIVACY_EFFECTIVE_DATE', value: $('#f-pd-value').value, reason: $('#f-pd-reason').value }, 'Tarikh kuat kuasa disimpan.'); });
+      $('#bk-now').onclick = function () {
+        var b = this; b.disabled = true; b.textContent = 'Sedang menyandar…';
+        call('admin.backupNow', {}, { write: true }).then(function (res) { toast(res.ok ? 'Sandaran berjaya (' + res.files + ' fail).' : (res.message || 'Sandaran gagal.')); go('sa-penyimpanan'); });
+      };
+      if ($('#pg-req')) $('#pg-req').onclick = function () {
+        var b = this; b.disabled = true;
+        call('admin.purgeRequest', {}, { write: true }).then(function (res) {
+          if (!res.ok) { b.disabled = false; return toast(res.message || 'Ralat.'); }
+          $('#pg-step2').innerHTML = '<form id="pgf" class="mt12" novalidate><div class="form-alert hidden" role="alert"></div><div class="grid2">' +
+            field({ name: 'code', label: 'Kod pengesahan (e-mel)', autocomplete: 'one-time-code', required: true }) +
+            field({ name: 'confirm', label: 'Taip: PADAM ' + res.expiredYear, required: true }) + '</div>' +
+            field({ name: 'reason', label: 'Sebab (wajib, jejak audit)', extra: ' maxlength="300"', required: true }) +
+            '<button class="btn danger" type="submit">Padam data luput secara kekal</button></form>';
+          onSubmit($('#pgf'), function (d, form) {
+            d.token = res.token;
+            return call('admin.purgeRun', d, { write: true }).then(function (x) {
+              if (!x.ok) return showErrors(form, x);
+              toast(x.status === 'DONE' ? 'Pemadaman selesai.' : 'Pemadaman diteruskan di latar belakang.'); go('sa-penyimpanan');
+            });
+          });
+        });
+      };
     });
   };
 
@@ -1700,7 +1813,7 @@
         (dur > 15 ? '<div class="alert warn">Julat masa melebihi 15 minit.</div>' + field({ name: 'durationReason', label: 'Sebab (wajib; tidak dicetak)', value: v.durationReason, extra: ' maxlength="300"' }) : '') : esc(timeMs(v.start, v.end))) +
       row(esc(h.fieldLabel), esc(r.cls.label)) +
       row('Elemen Teras Karakter', '<div class="bf-els">' + els + '</div>' + (v.element && v.practice && elOf(v.practice) !== v.element ? '<span class="badge warn">Diubah guru</span>' : '') + '<div class="error" id="f-element-err"></div>') +
-      row('Catatan Aktiviti', ed ? '<textarea id="f-note" maxlength="1000" rows="5" placeholder="Contoh: Murid mengucapkan terima kasih kepada pekerja kantin selepas membeli makanan.">' + esc(v.note) + '</textarea><div class="small muted"><span id="bf-cnt">' + v.note.length + '</span>/1000 · Tiada nama murid, maklumat peribadi atau skor.</div><div class="error" id="f-note-err"></div>'
+      row('Catatan Aktiviti', ed ? '<textarea id="f-note" maxlength="1000" rows="5" aria-describedby="bf-hint" placeholder="Contoh: Murid mengucapkan terima kasih kepada pekerja kantin selepas membeli makanan.">' + esc(v.note) + '</textarea><div class="small muted" id="bf-hint"><span id="bf-cnt">' + v.note.length + '</span>/1000 · <b>Jangan masukkan nama atau maklumat peribadi murid.</b> Tiada skor.</div><div class="error" id="f-note-err"></div>'
         : '<div class="bf-note">' + esc(v.note || '-') + '</div>') +
       '</form>' +
       ((f && f.warnings && f.warnings.length) ? '<div class="alert warn">' + f.warnings.map(esc).join('<br>') + '</div>' : '') +
@@ -2245,8 +2358,8 @@
           field({ name: 'title', label: 'Nama aktiviti', value: v.title, required: true, extra: ' maxlength="150"' }) +
           '<div class="field"><label for="f-practice">Kod amalan</label>' + practiceSelect(F, v.practice) + '<div class="error" id="f-practice-err"></div></div>' +
           taField('objective', 'Objektif', v.objective, 2, 2000) +
-          '<div class="field"><label for="f-activityNote">Catatan Aktiviti (untuk Borang Pelaksanaan Aktiviti)</label><textarea id="f-activityNote" name="activityNote" rows="3" maxlength="300" placeholder="Murid …">' + esc(v.activityNote) + '</textarea>' +
-          '<div class="hint"><span id="ba-cnt">' + v.activityNote.length + '</span>/300 · Bermula "Murid…"; tiada nama murid atau skor.</div><div class="error" id="f-activityNote-err"></div></div>' +
+          '<div class="field"><label for="f-activityNote">Catatan Aktiviti (untuk Borang Pelaksanaan Aktiviti)</label><textarea id="f-activityNote" name="activityNote" rows="3" maxlength="300" aria-describedby="ba-hint" placeholder="Murid …">' + esc(v.activityNote) + '</textarea>' +
+          '<div class="hint" id="ba-hint"><span id="ba-cnt">' + v.activityNote.length + '</span>/300 · Bermula "Murid…". <b>Jangan masukkan nama atau maklumat peribadi murid.</b> Tiada skor.</div><div class="error" id="f-activityNote-err"></div></div>' +
           '<div class="grid2">' + field({ name: 'durationMinutes', label: 'Tempoh (minit)', type: 'number', value: v.durationMinutes, extra: ' min="1" max="60"' }) +
           '<div class="field"><label for="f-approach">Pendekatan</label><select id="f-approach" name="approach">' + opt(F.approaches, v.approach) + '</select></div></div>' +
           '<div class="grid2"><div class="field"><label for="f-grouping">Kumpulan</label><select id="f-grouping" name="grouping">' + opt(F.groupings, v.grouping) + '</select></div>' +

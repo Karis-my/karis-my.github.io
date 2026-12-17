@@ -47,7 +47,7 @@ const rec = (id, name, pass, detail) => { results.push(!!pass); console.log((pas
   const reqs = events.filter(e => e.method === 'Network.requestWillBeSent').map(e => e.params.request);
   const preflight = reqs.filter(r => r.method === 'OPTIONS');
   rec('L7', 'Tiada preflight OPTIONS ke API', preflight.length === 0, String(preflight.length));
-  const ext = [...new Set(reqs.map(r => new URL(r.url).host))].filter(h => !/karis-my\.github\.io|script\.google(usercontent)?\.com|^127\.0\.0\.1|^localhost/.test(h));
+  const ext = [...new Set(reqs.map(r => new URL(r.url).host))].filter(h => !/karis-(my|my-dev)\.github\.io|script\.google(usercontent)?\.com|^127\.0\.0\.1|^localhost/.test(h));
   rec('L8', 'Tiada permintaan ke domain luar lain (tiada Google Fonts, analitik)', ext.length === 0, ext.join(',') || 'tiada');
   const store = await ev(`(async()=>({ls:localStorage.length,ss:Object.keys(sessionStorage),idb:(indexedDB.databases?(await indexedDB.databases()).map(d=>d.name):'n/a'),cookie:document.cookie}))()`);
   rec('L9', 'Tiada localStorage, IndexedDB atau kuki', store.ls === 0 && Array.isArray(store.idb) && store.idb.length === 0 && store.cookie === '', store);
