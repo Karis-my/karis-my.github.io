@@ -109,14 +109,14 @@
         var c = /\s/.test(t[i]) ? ' ' : t[i]; if (!ch.length && c === ' ') continue; if (up && c.toUpperCase().length === 1) c = c.toUpperCase(); ch.push(c); xs.push(r.left - ox); ws.push(r.width);
       } buang();
     }
-    /* Huruf berongga: garis luar dilukis dua kali tebal, kemudian bahagian dalam diputihkan (garis bertindih dalam glif tidak kelihatan). */
+    /* Huruf berongga: seperti paint-order="stroke" — semua garis dahulu, kemudian isian putih (garis bertindih dalam glif tidak kelihatan). */
     function berongga(e, ch, M, k, sw) {
       var a = '', b = ''; ch.forEach(function (c, i) {
-        var fs = parseFloat(cs(e).fontSize), g = GL().H[c.charCodeAt(0)] || GL()['600'][c.charCodeAt(0)], q = e.getExtentOfChar(i); if (c === ' ') return; if (!g) { X.tiada[c] = 1; return; }
-        var sx = q.width / g[0] * .95, sy = fs / 2048, dy = e.getStartPositionOfChar(i).y, p = g[1].slice(g[1].indexOf('\n') + 1).replace(/\n?f\*?\s*$/, '').split('\n').map(function (l) { var t = l.split(' '), op = t.pop(); return t.map(function (v, z) { return N(z % 2 ? v * sy + dy : v * sx + q.x + q.width * .025); }).join(' ') + ' ' + op; }).join('\n');
+        var fs = parseFloat(cs(e).fontSize), g = GL().H[c.charCodeAt(0)] || GL()['600'][c.charCodeAt(0)]; if (c === ' ') return; if (!g) { X.tiada[c] = 1; return; }
+        var sy = fs / 2048, x0 = e.getStartPositionOfChar(i).x, dy = e.getStartPositionOfChar(i).y, p = g[1].slice(g[1].indexOf('\n') + 1).replace(/\n?f\*?\s*$/, '').split('\n').map(function (l) { var t = l.split(' '), op = t.pop(); return t.map(function (v, z) { return N(z % 2 ? v * sy + dy : v * sy + x0); }).join(' ') + ' ' + op; }).join('\n');
         a += p + ' S\n'; b += p + ' f\n';
       });
-      out.push('q ' + M + ' cm ' + k + ' RG 1 1 1 rg 1 j ' + N(sw * 2) + ' w\n' + a + b + 'Q');
+      out.push('q ' + M + ' cm ' + k + ' RG 1 1 1 rg 1 j ' + N(sw) + ' w\n' + a + b + 'Q');
     }
     function svg(root, hitam) {
       var R = root.getBoundingClientRect(); if (luar(R.top - oy, R.bottom - oy)) return;
@@ -125,7 +125,7 @@
         var cat = function (v, op) { if (!v || v === 'none') return null; if (hitam) return '0 0 0 ' + op[0]; var u = /url\(["']?#([^"')]+)/.exec(v); if (u) return '/Pattern ' + op[1] + ' /' + X.gradien(root.querySelector('#' + u[1]), e, kali(Mx, B)) + ' ' + op[2]; v = warna(v); return v && v + ' ' + op[0]; };
         var f = cat(s.fill, ['rg', 'cs', 'scn']), k = cat(s.stroke, ['RG', 'CS', 'SCN']), sw = parseFloat(s.strokeWidth) || 0;
         if (e.tagName === 'text') {
-          var fs = parseFloat(s.fontSize), ch = Array.from(e.textContent); if (!f) return k && sw ? berongga(e, ch, M, warna(s.stroke), sw) : undefined;
+          var fs = parseFloat(s.fontSize), ch = Array.from(e.textContent); if (k && sw) return berongga(e, ch, M, warna(s.stroke), sw); if (!f) return;
           var xs = [], ws = []; ch.forEach(function (c, i) { var q = e.getExtentOfChar(i), g = X.fon(kunciFon(s), c), w = g ? g.w * fs / 1000 : q.width; xs.push(q.x + (q.width - w) / 2); ws.push(w); });
           out.push('q ' + M + ' cm'); tulis(ch, xs, ws, e.getStartPositionOfChar(0).y, fs, kunciFon(s), rgba(s.fill)); out.push('Q'); return;
         }

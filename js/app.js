@@ -2066,6 +2066,12 @@
   /** Titik masuk semua cetakan dokumen. pdf = butang "Muat turun PDF" (desktop). */
   function doPrint(kind, name, pdf) { return pdf || isPhone() ? pdfPanel(kind, name) : printNow(kind); }
   function printNow(kind) {
+    if ($('#print-root .lk-word') && document.fonts && !document.fonts.check('900 12px "Inter Tebal"', 'A')) { // fon huruf berongga mesti sedia sebelum dialog cetak
+      var lagi = function () { printGo(kind); }; document.fonts.load('900 12px "Inter Tebal"', 'A').then(lagi, lagi); return;
+    }
+    printGo(kind);
+  }
+  function printGo(kind) {
     var b = document.body, mob = printMobile();
     var cls = ['printing'].concat(kind ? ['printing-' + kind] : [], mob ? ['print-mob'] : []);
     // @page tanpa nama: enjin yang mengabaikan halaman bernama tetap mendapat orientasi dan jidar yang betul. insertRule, bukan <style>: CSP menyekat gaya sebaris.
@@ -3352,7 +3358,7 @@
       d += '<path d="M65.94 20.34A28 28 0 1 0 65.94 59.66A23 23 0 1 1 65.94 20.34Z"/>'; // anak bulan
       d += star(97, 40, 22, 9.5, 14); // bintang 14 bucu
       if (!hints) return d;
-      var t = function (x, y, s) { return '<text x="' + x + '" y="' + y + '" font-size="8.6" text-anchor="middle" fill="#000" stroke="none" font-family="Arial,sans-serif">' + s + '</text>'; };
+      var t = function (x, y, s) { return '<text x="' + x + '" y="' + y + '" font-size="8.6" text-anchor="middle" fill="#000" stroke="none" font-family="Inter,sans-serif">' + s + '</text>'; };
       for (i = 0; i < 14; i++) { d += t(215, i * 10 + 8.1, i % 2 ? 'P' : 'M'); if (i >= 8) d += t(70, i * 10 + 8.1, i % 2 ? 'P' : 'M'); }
       return d + t(8.5, 12, 'B') + t(131.5, 76, 'B') + t(24.6, 43.1, 'K') + t(97, 43.1, 'K');
     };
@@ -3444,12 +3450,16 @@
       '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + a.d + '</svg>';
   }
   // 7A: huruf berongga untuk diwarnakan (alternatif adegan manusia). Teks di-escape; "/" = baris baharu (maks. 3 baris, 14 aksara).
+  // 8A.2 (keputusan pemilik 24 Dis 2026): Inter 900 (OFL; fail fon yang sama, css "Inter Tebal") pada desktop DAN PDF. Kedudukan setiap huruf ditetapkan daripada lebar glif
+  // (unit 2048/em), bukan ukuran pelayar, supaya sama pada semua peranti. Garis dilukis dahulu dan isian putih menutup separuh dalamnya: garis luar kelihatan 2.6 unit.
+  var LK_ADV = {'0':1456,'1':926,'2':1324,'3':1370,'4':1438,'5':1324,'6':1382,'7':1218,'8':1390,'9':1382,'!':780,'-':972,'?':1230,A:1628,B:1368,C:1531,D:1480,E:1255,F:1196,G:1545,H:1536,I:596,J:1220,K:1555,L:1158,M:1958,N:1576,O:1588,P:1344,Q:1612,R:1368,S:1364,T:1406,U:1478,V:1628,W:2216,X:1610,Y:1588,Z:1422};
   function lkWord(word) {
-    var rows = String(word || '').toUpperCase().split('/').slice(0, 3).map(function (s) { return s.trim().slice(0, 14); }).filter(Boolean);
-    var n = Math.max.apply(null, rows.map(function (s) { return s.length; }).concat([1])), W = Math.max(160, n * 74), H = rows.length * 118;
-    return '<svg class="lk-art lk-word" viewBox="0 0 ' + W + ' ' + H + '" aria-hidden="true" focusable="false">' + rows.map(function (s, i) {
-      return '<text x="' + W / 2 + '" y="' + (i * 118 + 100) + '" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="112" fill="none" stroke="#000" stroke-width="2.6" stroke-linejoin="round"' +
-        (s.length > 3 ? ' textLength="' + (W - 12) * s.length / n + '" lengthAdjust="spacingAndGlyphs"' : '') + '>' + esc(s) + '</text>';
+    var FS = 112, GAP = 6, rows = String(word || '').toUpperCase().split('/').slice(0, 3).map(function (s) { return s.trim().slice(0, 14); }).filter(Boolean).map(function (s) {
+      var x = 0, xs = Array.from(s).map(function (c) { var q = x; x += (c === ' ' ? 600 : LK_ADV[c] || 1500) * FS / 2048 + GAP; return q; }); return { s: s, xs: xs, w: x - GAP };
+    });
+    var W = Math.max.apply(null, rows.map(function (r) { return r.w; }).concat([148])) + 12, H = rows.length * 106;
+    return '<svg class="lk-art lk-word" viewBox="0 0 ' + W.toFixed(1) + ' ' + H + '" aria-hidden="true" focusable="false">' + rows.map(function (r, i) {
+      return '<text x="' + r.xs.map(function (x) { return (x + (W - r.w) / 2).toFixed(1); }).join(' ') + '" y="' + (i * 106 + 94) + '" font-family="Inter Tebal,Inter,sans-serif" font-weight="900" font-size="' + FS + '" fill="#fff" stroke="#000" stroke-width="5.2" stroke-linejoin="round" paint-order="stroke">' + esc(r.s) + '</text>';
     }).join('') + '</svg>';
   }
   // 7A semakan-2: blok yang memberi ruang tulis/lukis/warna; jika ada dalam helaian, senarai kotak tanda (CHOOSE) tidak menjarak untuk mengisi halaman.
