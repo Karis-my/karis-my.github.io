@@ -3307,9 +3307,9 @@
       d += '<path d="M65.94 20.34A28 28 0 1 0 65.94 59.66A23 23 0 1 1 65.94 20.34Z"/>'; // anak bulan
       d += star(97, 40, 22, 9.5, 14); // bintang 14 bucu
       if (!hints) return d;
-      var t = function (x, y, s) { return '<text x="' + x + '" y="' + y + '" font-size="7" text-anchor="middle" fill="#000" stroke="none" font-family="Arial,sans-serif">' + s + '</text>'; };
-      for (i = 0; i < 14; i++) { d += t(215, i * 10 + 7.5, i % 2 ? 'P' : 'M'); if (i >= 8) d += t(70, i * 10 + 7.5, i % 2 ? 'P' : 'M'); }
-      return d + t(8, 10, 'B') + t(132, 76, 'B') + t(23, 43, 'K') + t(97, 43, 'K');
+      var t = function (x, y, s) { return '<text x="' + x + '" y="' + y + '" font-size="8.6" text-anchor="middle" fill="#000" stroke="none" font-family="Arial,sans-serif">' + s + '</text>'; };
+      for (i = 0; i < 14; i++) { d += t(215, i * 10 + 8.1, i % 2 ? 'P' : 'M'); if (i >= 8) d += t(70, i * 10 + 8.1, i % 2 ? 'P' : 'M'); }
+      return d + t(8.5, 12, 'B') + t(131.5, 76, 'B') + t(24.6, 43.1, 'K') + t(97, 43.1, 'K');
     };
     var petal = function (cx, cy, s) { s = s || 1; var d = '<circle cx="' + cx + '" cy="' + cy + '" r="' + 4 * s + '"/>'; for (var k = 0; k < 5; k++) { var a = k * 2 * Math.PI / 5 - Math.PI / 2; d += '<circle cx="' + (cx + 8 * s * Math.cos(a)).toFixed(1) + '" cy="' + (cy + 8 * s * Math.sin(a)).toFixed(1) + '" r="' + 4.5 * s + '"/>'; } return d; };
     var leaf = function (x, y, a) { return '<path transform="translate(' + x + ' ' + y + ') rotate(' + a + ')" d="M0 0q8-10 18 0q-10 10-18 0zM0 0h18"/>'; };
