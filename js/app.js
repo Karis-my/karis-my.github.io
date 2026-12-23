@@ -1744,7 +1744,7 @@
       (!d.readOnly && !p ? '<button class="btn primary sm" id="rt-create">Mula rancangan ' + esc(d.gradeLabel) + ' ' + d.year + '</button>' : '') +
       (!d.readOnly && d.previous && (!p || ed) ? '<button class="btn sm" id="rt-copy">Salin rancangan ' + d.previous.year + '</button>' : '') +
       (!d.readOnly && (!p || ed || (p.status === 'FINAL' && d.isLatest)) ? '<button class="btn sm" id="rt-import">Import CSV</button>' : '') +
-      (p && d.canExport ? '<button class="btn sm" id="rt-csv">Eksport CSV</button><button class="btn sm" id="rt-print">Cetak / PDF</button>' : '') +
+      (p && d.canExport ? '<button class="btn sm" id="rt-csv">Eksport CSV</button><button class="btn sm" id="rt-print">Cetak</button>' + (isPhone() ? '' : '<button class="btn sm" id="rt-pdf">Muat turun PDF</button>') : '') +
       '<label class="toggle"><input type="checkbox" id="rt-codes"' + (RT.codes ? ' checked' : '') + '> Papar kod amalan</label>' +
       '</div></div>' +
       rtTakwimHtml() +
@@ -1911,10 +1911,10 @@
       call('plan.exportCsv', { year: d.year, planId: p.id }).then(function (r) { if (!r.ok) return toast(r.message || 'Ralat.'); download(r.fileName, r.csv); });
     };
     if ($('#rt-print') && !RT.dirty) printPre('plan.print', { year: d.year, planId: p.id }, p.version);
-    var pr = $('#rt-print'); if (pr) pr.onclick = function () {
+    ['#rt-print', '#rt-pdf'].forEach(function (id, pdf) { var pr = $(id); if (pr) pr.onclick = function () {
       if (RT.dirty) return toast('Simpan perubahan dahulu sebelum mencetak.');
-      busy(pr, true, 'Menyediakan cetakan…'); printData('plan.print', { year: d.year, planId: p.id }, p.version).then(function (r) { busy(pr, false); if (!r.ok) return toast(r.message || 'Ralat.'); printPlan(r, RT.codes); });
-    };
+      busy(pr, true, 'Menyediakan cetakan…'); printData('plan.print', { year: d.year, planId: p.id }, p.version).then(function (r) { busy(pr, false); if (!r.ok) return toast(r.message || 'Ralat.'); printPlan(r, RT.codes, !!pdf); });
+    }; });
   }
   /** wait: tunggu jawapan pelayan (Muktamadkan). Tanpa wait: simpan optimistik (C4) — UI terus "Disimpan"; gagal → kembali "belum disimpan" + ralat. */
   function rtSave(wait) {
@@ -2025,7 +2025,47 @@
     t.className = 'p-blk'; var n = top.nextSibling; doc.appendChild(t); t.appendChild(last);
     while (n && n !== t) { var x = n.nextSibling; t.appendChild(n); n = x; }
   }
-  function doPrint(kind) {
+  // 8A.2 — PDF vektor dalam peranti (js/pdf.js; tiada data keluar dari peranti, tiada salinan disimpan). Telefon/tablet: Cetak → panel PDF.
+  // Desktop: Cetak → dialog cetak pelayar seperti biasa; "Muat turun PDF" → fail terus. Gagal atau aksara di luar set → cetakan biasa dengan mesej.
+  function isPhone() { var n = navigator; return /iPhone|iPad|iPod|Android/i.test(n.userAgent || '') || (/Macintosh/.test(n.userAgent || '') && n.maxTouchPoints > 1); }
+  function pdfName(parts) { return 'KARIS-' + parts.map(function (x) { return String(x === undefined || x === null ? '' : x).replace(/[^A-Za-z0-9.]+/g, '-').replace(/^-+|-+$/g, ''); }).filter(Boolean).join('-') + '.pdf'; }
+  var pdfReady = null;
+  function pdfLoad() {
+    if (!pdfReady) pdfReady = ['js/pdf-glif.js', 'js/pdf.js'].reduce(function (p, u) { return p.then(function () { return new Promise(function (ok, no) { var s = document.createElement('script'); s.src = u; s.onload = ok; s.onerror = function () { s.remove(); no(new Error('muat ' + u)); }; document.head.appendChild(s); }); }); }, Promise.resolve())
+      .catch(function (e) { pdfReady = null; throw e; });
+    return pdfReady;
+  }
+  function pdfSave(blob, name) { var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 60000); }
+  function pdfFail(kind, e) { // sandaran: tidak pernah menghilangkan aksara secara senyap
+    var t = (e && e.tiada) || [];
+    openModal('<h2>PDF tidak dapat dijana</h2><p>' + (t.length ? 'Dokumen ini mengandungi aksara yang belum disokong dalam PDF: <b>' + esc(t.slice(0, 5).join(' ')) + '</b>' + (t.length > 5 ? ' dan ' + (t.length - 5) + ' lagi' : '') + '.' : 'Peranti ini tidak dapat menjana PDF.') +
+      ' Gunakan cetakan biasa; semua kandungan akan dicetak.</p><div class="modal-actions"><button type="button" class="btn" id="pdf-x">Tutup</button><button type="button" class="btn primary" id="pdf-biasa">Cetakan biasa</button></div>');
+    $('#pdf-x').onclick = closeModal; $('#pdf-biasa').onclick = function () { closeModal(); printNow(kind); };
+  }
+  function pdfPanel(kind, name) {
+    var phone = isPhone(), html = $('#print-root').innerHTML, tok = S.token, panel = null;
+    if (phone) {
+      openModal('<h2>Dokumen PDF</h2><p id="pdf-st" role="status">Menyediakan PDF…</p><div class="modal-actions pdf-act"><button type="button" class="btn" id="pdf-x">Tutup</button></div>'); panel = $('#pdf-st'); $('#pdf-x').onclick = closeModal;
+    } else toast('Menyediakan PDF…');
+    var hidup = function () { return tok === S.token && (!phone || (panel && document.contains(panel))); }; // panel ditutup atau sesi bertukar: hasil dibuang
+    return pdfLoad().then(function () { return KarisPdf.jana(html, kind, name); }).then(function (o) {
+      if (!hidup()) return;
+      if (!phone) { pdfSave(o.blob, name); toast('PDF dimuat turun.'); return; }
+      var file = null, n = navigator, app = n.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+      try { file = new File([o.blob], name, { type: 'application/pdf' }); if (!n.canShare || !n.canShare({ files: [file] })) file = null; } catch (e) { file = null; }
+      var share = function () { n.share({ files: [file] }).catch(function (e) { if (e && e.name === 'AbortError') return; toast('Panel kongsi tidak dapat dibuka.' + (app ? '' : ' Gunakan "Muat turun PDF".')); }); };
+      panel.innerHTML = '<b>' + esc(name) + '</b><br><span class="small muted">' + o.halaman + ' halaman A4</span>';
+      $('.pdf-act').insertAdjacentHTML('beforebegin', '<div class="pdf-btns">' + (file ? '<button type="button" class="btn primary" id="pdf-kongsi">Cetak atau kongsi</button>' : '') + '<button type="button" class="btn' + (file ? '' : ' primary') + '" id="pdf-turun">Muat turun PDF</button></div>' +
+        '<p class="small muted">' + (file ? 'Dalam panel kongsi, pilih Cetak atau Simpan ke Fail. ' : '') + 'Cetak pada skala 100%.</p>');
+      if (file) $('#pdf-kongsi').onclick = share;
+      // Aplikasi skrin utama iOS: pautan muat turun boleh menggantikan skrin aplikasi, jadi simpanan dibuat melalui panel kongsi ("Simpan ke Fail").
+      $('#pdf-turun').onclick = function () { if (file && app && /iPhone|iPad|iPod|Macintosh/.test(n.userAgent)) return share(); pdfSave(o.blob, name); };
+      $('#pdf-' + (file ? 'kongsi' : 'turun')).focus({ preventScroll: true });
+    }).catch(function (e) { if (hidup()) pdfFail(kind, e); });
+  }
+  /** Titik masuk semua cetakan dokumen. pdf = butang "Muat turun PDF" (desktop). */
+  function doPrint(kind, name, pdf) { return pdf || isPhone() ? pdfPanel(kind, name) : printNow(kind); }
+  function printNow(kind) {
     var b = document.body, mob = printMobile();
     var cls = ['printing'].concat(kind ? ['printing-' + kind] : [], mob ? ['print-mob'] : []);
     // @page tanpa nama: enjin yang mengabaikan halaman bernama tetap mendapat orientasi dan jidar yang betul. insertRule, bukan <style>: CSP menyekat gaya sebaris.
@@ -2041,7 +2081,7 @@
   }
 
   /** Cetakan: TEPAT templat GBK slaid 12 — 48 baris; tiada tarikh, tiada Minggu 5, tiada "Cuti". A4 landskap (css @page). */
-  function printPlan(r, codes) {
+  function printPlan(r, codes, pdf) {
     var P = {}, E = {}, V = {};
     r.catalog.practices.forEach(function (p) { P[p.code] = p; });
     r.catalog.elements.forEach(function (e) { E[e.code] = e.name; });
@@ -2064,7 +2104,7 @@
     root.innerHTML = half.map(function (body) { return '<table class="ptable"><thead><tr class="p-title"><th colspan="6">RANCANGAN TAHUNAN PROGRAM PEMBENTUKAN KARAKTER</th></tr><tr class="p-head"><th colspan="6">' + esc(h.schoolName) + ' · ' + esc(h.gradeLabel) + ' · ' + h.year + '</th></tr>' +
       '<tr class="p-cols"><th class="p-mon">BULAN</th><th class="p-wk">MINGGU</th><th>ELEMEN TERAS</th><th>NILAI</th><th>SENARAI AMALAN</th><th class="p-rm">ANGGARAN PERUNTUKAN (RM)</th></tr></thead>' +
       body + '<tfoot><tr><td colspan="6" class="p-foot"><img src="' + ASSET + 'karis-logo-utama.svg" alt="KARIS" width="14" height="14"> KARIS · Berdasarkan templat penataran (Simulasi Peranan GBK, slaid 12)</td></tr></tfoot></table>'; }).join('');
-    doPrint('');
+    doPrint('', pdfName(['Rancangan', String(h.gradeLabel).replace(/\s+/g, ''), h.year]), pdf);
   }
 
   // ------------------------------------------------------------ Iterasi 3: Pengurusan Kelas, Jadual Sesi, Borang Pelaksanaan Aktiviti
@@ -2178,7 +2218,7 @@
     DM.d = m; DM.role = r; if (!DM.m || DM.y !== m.year) { DM.m = m.currentMonth; DM.y = m.year; }
     h += '<label class="dm-sel" for="dm-month">Bulan <select id="dm-month">' + DM_MONTHS.map(function (n, i) {
       return '<option value="' + (i + 1) + '"' + (i + 1 === DM.m ? ' selected' : '') + '>' + n + ' ' + m.year + '</option>'; }).join('') + '</select></label>' +
-      (r.canPrint && m.grades.length ? '<button class="btn sm" id="dm-print">Cetak ringkasan bulan</button>' : '') + '</div>' +
+      (r.canPrint && m.grades.length ? '<button class="btn sm" id="dm-print">Cetak ringkasan bulan</button>' + (isPhone() ? '' : '<button class="btn sm" id="dm-pdf">Muat turun PDF</button>') : '') + '</div>' +
       '<p class="small muted">' + esc(r.pbkRoleName) + ' · data anda sendiri sahaja · ' + esc(basisText(m.basis)) + '</p>';
     if (!m.grades.length) return h + '<p class="small">Belum ada Rancangan Tahunan.</p><button class="btn sm" data-go="rancangan-tahunan">Cipta rancangan</button></div>';
     return h + '<div id="dm-body">' + monthBody() + '</div>' + monthGrid(m) + '</div>';
@@ -2226,9 +2266,10 @@
       $all('.dm-grid tr').forEach(function (tr) { var c = tr.children[DM.m]; if (c) c.classList.add('cur'); });
     };
     if ($('#dm-print')) $('#dm-print').onclick = function () { printMonth(DM.m); };
+    if ($('#dm-pdf')) $('#dm-pdf').onclick = function () { printMonth(DM.m, true); };
   }
-  function printMonth(month) {
-    var b = $('#dm-print'); if (b) b.disabled = true;
+  function printMonth(month, pdf) {
+    var b = $(pdf ? '#dm-pdf' : '#dm-print'); if (b) b.disabled = true;
     call('dash.monthPrint', { month: month }).then(function (r) {
       if (b) b.disabled = false;
       if (!r.ok) return toast(r.message || 'Ringkasan tidak dapat dijana.');
@@ -2248,7 +2289,7 @@
         '<p class="rb-note">Lengkap = ada borang Lengkap bagi amalan ini dalam tahun ' + r.year + '; Draf = borang masih Draf; Belum = tiada borang. Data guru ini sahaja; tiada data murid.</p>' +
         '<div class="rb-foot"><img src="' + ASSET + 'karis-logo-utama.svg" alt="KARIS" width="12" height="12"> ' + esc(r.label) + ' · Dijana melalui KARIS pada ' + esc(r.generatedAt) + '</div></div>';
       printTail(root.firstChild, '.p-blk');
-      doPrint('rb');
+      doPrint('rb', pdfName(['Ringkasan', r.monthName, r.year]), pdf);
     });
   }
 
@@ -2476,13 +2517,14 @@
       field({ name: 'to', label: 'Hingga tarikh', type: 'date', value: y + '-12-31', extra: ' min="' + y + '-01-01" max="' + y + '-12-31"' }) + '</div>' +
       '<div class="field check"><input type="checkbox" id="f-incd" name="includeDraft"><label for="f-incd">Sertakan borang Draf (bertera air "DRAF")</label></div>' +
       '<p class="small muted">Satu borang satu halaman A4. Borang "Tidak dilaksanakan" tidak dicetak.</p>' +
-      '<div class="modal-actions"><button type="button" class="btn" id="bpc">Batal</button><button type="submit" class="btn primary">Cetak / PDF</button></div></form>');
+      '<div class="modal-actions"><button type="button" class="btn" id="bpc">Batal</button>' + (isPhone() ? '' : '<button type="submit" class="btn" id="bp-pdf">Muat turun PDF</button>') + '<button type="submit" class="btn primary" id="bp-cetak">Cetak</button></div></form>');
+    var bpPdf = false; if ($('#bp-pdf')) { $('#bp-pdf').onclick = function () { bpPdf = true; }; $('#bp-cetak').onclick = function () { bpPdf = false; }; }
     $('#bpc').onclick = closeModal;
     onSubmit($('#bpf'), function (v, form) {
       if (!v.classId) { showErrors(form, { ok: false, errors: { classId: 'Pilih kelas.' } }); return Promise.resolve(); }
       return call('form.print', { year: y, classId: v.classId, from: v.from, to: v.to, includeDraft: $('#f-incd').checked }).then(function (p) {
         if (!p.ok) return showErrors(form, p);
-        closeModal(); printForms(p);
+        closeModal(); printForms(p, bpPdf);
       });
     });
   }
@@ -2579,6 +2621,7 @@
     if (!r.isNew && r.canPrint && f.status !== 'NOT_IMPLEMENTED') {
       if (main) more.push(['bf-print', 'Cetak' + (f.status === 'DRAFT' ? ' (DRAF)' : '')]);
       else main = '<button class="btn" id="bf-print">Cetak</button>';
+      if (!isPhone()) more.push(['bf-pdf', 'Muat turun PDF' + (f.status === 'DRAFT' ? ' (DRAF)' : '')]);
     }
     var acts = main + actMenu(more);
     var codeT = '<label class="toggle"><input type="checkbox" id="bf-code"' + (v.showCode ? ' checked' : '') + (ed ? '' : ' disabled') + '> Papar kod amalan di kaki halaman</label>';
@@ -2703,18 +2746,18 @@
         });
       });
     });
-    btn('#bf-print', function () {
+    [['#bf-print', false], ['#bf-pdf', true]].forEach(function (q) { btn(q[0], function () {
       return (BF.dirty ? UI.confirm({ title: 'Perubahan belum disimpan', body: 'Perubahan belum disimpan tidak akan dicetak.', ok: 'Cetak versi tersimpan', danger: false }) : Promise.resolve(true)).then(function (ok) { if (!ok) return;
-        return printData('form.print', { year: r.year, rowId: r.form.rowId }, r.form.version).then(function (p) { if (!p.ok) return toast(p.message); printForms(p); });
+        return printData('form.print', { year: r.year, rowId: r.form.rowId }, r.form.version).then(function (p) { if (!p.ok) return toast(p.message); printForms(p, q[1]); });
       });
-    }, 'Menyediakan cetakan…');
+    }, 'Menyediakan cetakan…'); });
     bfPre();
     $all('[data-ver]').forEach(function (b) { b.onclick = function () { bfReload(r.form.id, b.dataset.ver); }; });
     bfBankBind(r, v);
   }
 
   // ---------- Cetakan Borang Pelaksanaan Aktiviti (A4 potret; KP6/KP15.5; satu borang satu halaman)
-  function printForms(p) {
+  function printForms(p, pdf) {
     var E = {}; p.elements.forEach(function (e) { E[e.code] = tcase(e.name); });
     var n = p.forms.length;
     var sheets = p.forms.map(function (f, i) {
@@ -2730,7 +2773,7 @@
     var root = $('#print-root');
     if (!root) { root = document.createElement('div'); root.id = 'print-root'; document.body.appendChild(root); }
     root.innerHTML = '<div class="fp-doc">' + sheets + '</div>';
-    doPrint('bpa');
+    doPrint('bpa', n > 1 ? pdfName(['Borang', n + '-borang']) : pdfName(['Borang', (p.forms[0] || {}).date, (p.forms[0] || {}).draft ? 'DRAF' : '']), pdf);
   }
 
   // ------------------------------------------------------------ Super Admin: Senarai Sekolah (tab Tetapan Sistem)
@@ -3175,6 +3218,7 @@
       if (!r.readOnly) more.push(['bd-copy', 'Salin & Sunting']);
       if (own && !r.readOnly) { more.push(['bd-edit', 'Sunting']); more.push(['bd-del', 'Padam', 1]); }
       if (r.canCopyToCurrent) more.push(['bd-cty', 'Salin ke tahun semasa']);
+      if (r.canPrint && !isPhone()) more.push(['bd-pdf', 'Muat turun PDF']);
       var acts = (r.canPrint ? '<button class="btn primary sm" id="bd-print">Cetak panduan</button>' : '') + actMenu(more);
       content('<div class="noprint bf-back"><button type="button" class="linkbtn backlink" id="bd-back">← Bank Aktiviti</button></div>' +
         '<div class="section bk-detail"><div class="bk-top">' + srcBadge(it) + stLabel(it) + '<span class="small muted">' + esc(tcode(it.code)) + '</span><span class="flex1"></span><span class="bk-acts noprint">' + acts + '</span></div>' +
@@ -3190,7 +3234,7 @@
       };
       if ($('#bd-cty')) $('#bd-cty').onclick = function () { bkCopyToYear('ACT', it, r.year); };
       if ($('#bd-print')) printPre('bank.act.print', { year: r.year, id: it.id }, it.rowVersion || 0);
-      if ($('#bd-print')) $('#bd-print').onclick = function () { var b = this; busy(b, true, 'Menyediakan cetakan…'); printData('bank.act.print', { year: r.year, id: it.id }, it.rowVersion || 0).then(function (p) { busy(b, false); if (!p.ok) return toast(p.message); printGuide(p); }); };
+      [['#bd-print', false], ['#bd-pdf', true]].forEach(function (q) { if ($(q[0])) $(q[0]).onclick = function () { var b = this; busy(b, true, 'Menyediakan cetakan…'); printData('bank.act.print', { year: r.year, id: it.id }, it.rowVersion || 0).then(function (p) { busy(b, false); if (!p.ok) return toast(p.message); printGuide(p, q[1]); }); }; });
       $all('[data-ws]').forEach(function (b) { b.onclick = function () { BK.sel = { type: 'WS', id: b.dataset.ws, year: r.year }; go('bank-lk-butiran'); }; });
     });
   };
@@ -3507,6 +3551,7 @@
       var more = [], wmain = '';
       if (it.kind === 'STRUCTURED' && r.canPrint) wmain = '<button class="btn primary sm" id="wd-print">Cetak A4</button>';
       else if (it.hasFile) wmain = '<button class="btn primary sm" id="wd-file">Muat turun fail</button>';
+      if (it.kind === 'STRUCTURED' && r.canPrint && !isPhone()) more.push(['wd-pdf', 'Muat turun PDF']);
       if (!r.readOnly && it.kind === 'STRUCTURED' && it.src === 'KARIS_CONTENT') more.push(['wd-copy', 'Salin & Sunting']);
       if (own && !r.readOnly) { more.push(['wd-edit', 'Sunting']); more.push(['wd-del', 'Padam', 1]); }
       if (r.canCopyToCurrent) more.push(['wd-cty', 'Salin ke tahun semasa']);
@@ -3538,6 +3583,7 @@
       if ($('#wd-cty')) $('#wd-cty').onclick = function () { bkCopyToYear('WS', it, r.year); };
       if ($('#wd-foot')) $('#wd-foot').onchange = function () { WS_FOOT = this.checked; $('#wd-sheet').innerHTML = wsSheetHtml(it, '', WS_FOOT); };
       if ($('#wd-print')) $('#wd-print').onclick = function () { printWorksheet(it, WS_FOOT, r.schoolName); };
+      if ($('#wd-pdf')) $('#wd-pdf').onclick = function () { printWorksheet(it, WS_FOOT, r.schoolName, true); };
       var fileBlob = function () {
         return call('bank.ws.file', { year: r.year, id: it.id }).then(function (f) {
           if (!f.ok) { toast(f.message || 'Fail tidak dapat dibuka.'); return null; }
@@ -3552,13 +3598,13 @@
     });
   };
   var WS_FOOT = true; // pilihan "Papar kaki cetakan" (memori sahaja; lalai ditanda)
-  function printWorksheet(it, showFoot, school) {
+  function printWorksheet(it, showFoot, school, pdf) {
     var root = $('#print-root');
     if (!root) { root = document.createElement('div'); root.id = 'print-root'; document.body.appendChild(root); }
     root.innerHTML = '<div class="lk-doc">' + wsSheetHtml(it, school || '', showFoot) + '</div>';
-    doPrint('lk');
+    doPrint('lk', pdfName(['Lembaran', it.src === 'TEACHER_CREATED' ? 'Ciptaan-Saya' : it.code || it.id]), pdf);
   }
-  function printGuide(p) {
+  function printGuide(p, pdf) {
     var root = $('#print-root');
     if (!root) { root = document.createElement('div'); root.id = 'print-root'; document.body.appendChild(root); }
     var it = p.item;
@@ -3567,7 +3613,7 @@
       actBodyHtml(p) + '<div class="pa-foot"><img src="' + ASSET + 'karis-logo-utama.svg" alt="KARIS" width="12" height="12"> Dijana melalui KARIS</div></div>';
     $all('#print-root button').forEach(function (b) { b.outerHTML = esc(b.textContent); });
     printTail(root.firstChild, '.bk-kv');
-    doPrint('pa');
+    doPrint('pa', pdfName(['Panduan', it.src === 'TEACHER_CREATED' ? 'Ciptaan-Saya' : tcode(it.code) || it.id]), pdf);
   }
 
   // ---------- Cipta / salin / sunting lembaran kerja (fail ATAU salinan berstruktur; PD-4-9)

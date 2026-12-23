@@ -978,3 +978,8 @@ h2:has(> svg.ic), h3:has(> svg.ic) { display: flex; align-items: center; gap: 8p
   body.print-mob.printing-lk #print-root { zoom: .849; } /* 265 mm × 0.849 = 225 mm */
   body.print-mob.printing-lk .lk-sheet { width: 179mm; margin: 0 auto; }
 }
+
+/* ---------- 8A.2: panel PDF ---------- */
+.pdf-btns { display: flex; flex-direction: column; gap: 10px; margin: 14px 0 10px; }
+.pdf-btns .btn { width: 100%; min-height: 48px; justify-content: center; }
+#pdf-st { overflow-wrap: anywhere; }
