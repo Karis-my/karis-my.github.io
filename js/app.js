@@ -2013,36 +2013,25 @@
   // 8A.1 — cetakan satu halaman. Telefon/Safari: @page dan jidar CSS tidak dipatuhi sepenuhnya dan pelayar menambah pengepala/kaki sendiri,
   // jadi kelas print-mob memakai kotak selamat (potret 225 mm, landskap 138 mm; lihat app.css). Dokumen mengalir (rancangan, panduan,
   // ringkasan) dikecilkan secukupnya sahaja; desktop tidak berubah jika kandungan sudah muat satu halaman.
-  var PF_BOX = { '': { d: [277, 188], m: [262, 138], p: [180, 225] }, pa: { d: [178, 263], m: [180, 225] }, rb: { d: [178, 255], m: [180, 225] } }; // [lebar, tinggi] mm
-  var PF_MIN = 0.5;
   /** Chrome (desktop dan Android) mematuhi @page dan tidak perlu kotak selamat; semua pelayar iOS ialah WebKit. */
   function printMobile() {
     var n = navigator, u = n.userAgent || '';
     return /iPhone|iPad|iPod|Android.*Firefox/i.test(u) || (/Macintosh/.test(u) && n.maxTouchPoints > 1) || (/Safari\//.test(u) && !/Chrome|Chromium|Edg|OPR|Firefox/i.test(u));
   }
-  /** Skala terbesar (≤ 1) supaya #print-root muat dalam SEMUA kotak [lebar, tinggi] mm. Diukur di luar skrin dengan skala sebenar (--pz; pembalut tanpa skala = saiz fizikal). */
-  function printFit(root, boxes) {
-    var w = document.createElement('div'), mm = 96 / 25.4; w.className = 'p-measure';
-    document.body.appendChild(w); w.appendChild(root);
-    var ok = function (z) { root.style.setProperty('--pz', z); return boxes.every(function (b) { w.style.width = b[0] + 'mm'; return w.scrollHeight <= b[1] * mm; }); };
-    var lo = PF_MIN, hi = 1, z = 1;
-    if (!ok(1)) { for (var i = 0; i < 8; i++) { z = (lo + hi) / 2; if (ok(z)) lo = z; else hi = z; } z = Math.floor(lo * 1000) / 1000; }
-    root.style.removeProperty('--pz'); document.body.appendChild(root); w.remove();
-    return z;
+  /** Bahagian terakhir + nota + kaki KARIS sentiasa bersama: tiada halaman yang hanya mengandungi baris kaki. */
+  function printTail(doc, sel) {
+    var a = $all(sel, doc), last = a[a.length - 1], t = document.createElement('div'); if (!last) return;
+    var top = last; while (top.parentNode !== doc) top = top.parentNode;
+    t.className = 'p-blk'; var n = top.nextSibling; doc.appendChild(t); t.appendChild(last);
+    while (n && n !== t) { var x = n.nextSibling; t.appendChild(n); n = x; }
   }
   function doPrint(kind) {
-    var root = $('#print-root'), b = document.body, mob = printMobile(), box = PF_BOX[kind];
+    var b = document.body, mob = printMobile();
     var cls = ['printing'].concat(kind ? ['printing-' + kind] : [], mob ? ['print-mob'] : []);
     var pg = document.getElementById('print-page'); if (pg) pg.remove();
-    root.classList.remove('p-fit'); root.classList.toggle('p-plan', !kind); root.style.cssText = '';
     if (mob) { // peraturan @page tanpa nama: enjin yang mengabaikan halaman bernama tetap mendapat orientasi dan jidar yang betul
       pg = document.createElement('style'); pg.id = 'print-page';
       pg.textContent = '@page { size: A4 ' + (kind ? 'portrait' : 'landscape') + '; margin: 8mm 10mm; }'; document.head.appendChild(pg);
-    }
-    if (box) { // telefon: orientasi kertas tidak diketahui (tetapan pengguna), jadi rancangan mesti muat potret DAN landskap
-      var bx = mob ? [box.m].concat(box.p ? [box.p] : []) : [box.d], z = printFit(root, bx);
-      if (!kind && z < 1) { root.classList.add('p-fit'); z = printFit(root, bx); }
-      if (z < 1) root.style.setProperty('--pz', z);
     }
     b.classList.add.apply(b.classList, cls);
     var done = function () { b.classList.remove.apply(b.classList, cls); window.removeEventListener('afterprint', done); };
@@ -2056,8 +2045,10 @@
     r.catalog.practices.forEach(function (p) { P[p.code] = p; });
     r.catalog.elements.forEach(function (e) { E[e.code] = e.name; });
     r.catalog.values.forEach(function (v) { V[v.id] = v.name; });
-    var h = r.header, rows = '';
-    for (var m = 1; m <= 12; m++) for (var w = 1; w <= r.weeksPerMonth; w++) {
+    // 8A.1 (keputusan pemilik 24 Dis 2026): teks tidak dikecilkan; dua bahagian (Januari–Jun, Julai–Disember), setiap satu bermula di halaman baharu
+    // dengan maklumat sekolah dan pengepala jadual sendiri. Satu <tbody> bagi setiap bulan supaya bulan tidak terpotong.
+    var h = r.header, half = ['', ''], rows;
+    for (var m = 1; m <= 12; m++) { rows = ''; for (var w = 1; w <= r.weeksPerMonth; w++) {
       var its = r.items.filter(function (it) { return it.month === m && it.week === w; });
       var col = function (fn) { return its.map(function (it) { return '<div class="pl">' + fn(it, P[it.code] || {}) + '</div>'; }).join(''); };
       rows += '<tr' + (w === 1 ? ' class="mstart"' : '') + '>' + (w === 1 ? '<td rowspan="' + r.weeksPerMonth + '" class="p-mon">' + esc(r.months[m - 1].toUpperCase()) + '</td>' : '') +
@@ -2066,12 +2057,12 @@
         '<td>' + col(function (it, p) { return esc(V[p.value] || ''); }) + '</td>' +
         '<td>' + col(function (it, p) { return (codes ? '(' + esc(it.code) + ') ' : '') + esc(p.text || it.code); }) + '</td>' +
         '<td class="p-rm">' + col(function (it) { return it.budget !== '' && it.budget !== undefined ? Number(it.budget).toFixed(2) : ''; }) + '</td></tr>';
-    }
+    } half[m <= 6 ? 0 : 1] += '<tbody>' + rows + '</tbody>'; }
     var root = $('#print-root');
     if (!root) { root = document.createElement('div'); root.id = 'print-root'; document.body.appendChild(root); }
-    root.innerHTML = '<table class="ptable"><thead><tr class="p-title"><th colspan="6">RANCANGAN TAHUNAN PROGRAM PEMBENTUKAN KARAKTER</th></tr><tr class="p-head"><th colspan="6">' + esc(h.schoolName) + ' · ' + esc(h.gradeLabel) + ' · ' + h.year + '</th></tr>' +
+    root.innerHTML = half.map(function (body) { return '<table class="ptable"><thead><tr class="p-title"><th colspan="6">RANCANGAN TAHUNAN PROGRAM PEMBENTUKAN KARAKTER</th></tr><tr class="p-head"><th colspan="6">' + esc(h.schoolName) + ' · ' + esc(h.gradeLabel) + ' · ' + h.year + '</th></tr>' +
       '<tr class="p-cols"><th class="p-mon">BULAN</th><th class="p-wk">MINGGU</th><th>ELEMEN TERAS</th><th>NILAI</th><th>SENARAI AMALAN</th><th class="p-rm">ANGGARAN PERUNTUKAN (RM)</th></tr></thead>' +
-      '<tbody>' + rows + '</tbody><tfoot><tr><td colspan="6" class="p-foot"><img src="' + ASSET + 'karis-logo-utama.svg" alt="KARIS" width="14" height="14"> KARIS · Berdasarkan templat penataran (Simulasi Peranan GBK, slaid 12)</td></tr></tfoot></table>';
+      body + '<tfoot><tr><td colspan="6" class="p-foot"><img src="' + ASSET + 'karis-logo-utama.svg" alt="KARIS" width="14" height="14"> KARIS · Berdasarkan templat penataran (Simulasi Peranan GBK, slaid 12)</td></tr></tfoot></table>'; }).join('');
     doPrint('');
   }
 
@@ -2247,14 +2238,15 @@
         '<h1 class="rb-h">Ringkasan Pelaksanaan Bulanan — ' + esc(r.monthName + ' ' + r.year) + '</h1>' +
         '<p class="rb-meta">' + esc(r.teacherName) + ' · ' + esc(r.pbkRoleName) + (r.schoolName ? '<br>' + esc(r.schoolName) : '') + '<br>' + esc(basisText(r.basis)) + '</p>' +
         r.grades.map(function (g) {
-          return '<h2 class="rb-g">' + esc(g.label) + ' — ' + g.done + '/' + g.planned + ' dilaksanakan bulan ini · ' + g.implemented + '/' + g.total + ' setahun</h2>' +
+          return '<div class="p-blk"><h2 class="rb-g">' + esc(g.label) + ' — ' + g.done + '/' + g.planned + ' dilaksanakan bulan ini · ' + g.implemented + '/' + g.total + ' setahun</h2>' +
             '<table class="rb-t"><thead><tr><th>Minggu</th><th>Amalan</th><th>Pernyataan amalan</th><th>Status</th></tr></thead><tbody>' +
             g.rows.map(function (x) {
               return '<tr><td>M' + x.week + (x.reserve ? ' (simpanan)' : '') + '</td><td>' + esc(x.code || (x.holiday ? 'Cuti' : '—')) + '</td><td>' + esc(x.text) + '</td><td>' + esc(stTxt[x.status] || '') + '</td></tr>';
-            }).join('') + '</tbody></table>';
+            }).join('') + '</tbody></table></div>';
         }).join('') +
         '<p class="rb-note">Lengkap = ada borang Lengkap bagi amalan ini dalam tahun ' + r.year + '; Draf = borang masih Draf; Belum = tiada borang. Data guru ini sahaja; tiada data murid.</p>' +
         '<div class="rb-foot"><img src="' + ASSET + 'karis-logo-utama.svg" alt="KARIS" width="12" height="12"> ' + esc(r.label) + ' · Dijana melalui KARIS pada ' + esc(r.generatedAt) + '</div></div>';
+      printTail(root.firstChild, '.p-blk');
       doPrint('rb');
     });
   }
@@ -3573,6 +3565,7 @@
       '<h1 class="pa-h">' + esc(it.title) + '</h1><p class="pa-src">' + esc(it.srcLabel) + (tcode(it.code) ? ' · ' + esc(it.code) : '') + (it.status && it.status !== 'PUBLISHED' ? ' · ' + esc(it.statusLabel) : '') + '</p>' +
       actBodyHtml(p) + '<div class="pa-foot"><img src="' + ASSET + 'karis-logo-utama.svg" alt="KARIS" width="12" height="12"> Dijana melalui KARIS</div></div>';
     $all('#print-root button').forEach(function (b) { b.outerHTML = esc(b.textContent); });
+    printTail(root.firstChild, '.bk-kv');
     doPrint('pa');
   }
 
