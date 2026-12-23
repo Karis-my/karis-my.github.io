@@ -2028,13 +2028,14 @@
   function doPrint(kind) {
     var b = document.body, mob = printMobile();
     var cls = ['printing'].concat(kind ? ['printing-' + kind] : [], mob ? ['print-mob'] : []);
-    var pg = document.getElementById('print-page'); if (pg) pg.remove();
-    if (mob) { // peraturan @page tanpa nama: enjin yang mengabaikan halaman bernama tetap mendapat orientasi dan jidar yang betul
-      pg = document.createElement('style'); pg.id = 'print-page';
-      pg.textContent = '@page { size: A4 ' + (kind ? 'portrait' : 'landscape') + '; margin: 8mm 10mm; }'; document.head.appendChild(pg);
-    }
+    // @page tanpa nama: enjin yang mengabaikan halaman bernama tetap mendapat orientasi dan jidar yang betul. insertRule, bukan <style>: CSP menyekat gaya sebaris.
+    var sh = document.styleSheets[0], pg = null;
+    if (mob) try { pg = sh.cssRules[sh.insertRule('@page { size: A4 ' + (kind ? 'portrait' : 'landscape') + '; margin: 8mm 10mm; }', sh.cssRules.length)]; } catch (e) { pg = null; }
     b.classList.add.apply(b.classList, cls);
-    var done = function () { b.classList.remove.apply(b.classList, cls); window.removeEventListener('afterprint', done); };
+    var done = function () {
+      b.classList.remove.apply(b.classList, cls); window.removeEventListener('afterprint', done);
+      for (var i = pg ? sh.cssRules.length - 1 : -1; i >= 0; i--) if (sh.cssRules[i] === pg) { sh.deleteRule(i); break; }
+    };
     window.addEventListener('afterprint', done);
     setTimeout(function () { window.print(); }, 50);
   }
