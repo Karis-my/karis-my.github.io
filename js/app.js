@@ -1913,7 +1913,7 @@
     if ($('#rt-print') && !RT.dirty) printPre('plan.print', { year: d.year, planId: p.id }, p.version);
     var pr = $('#rt-print'); if (pr) pr.onclick = function () {
       if (RT.dirty) return toast('Simpan perubahan dahulu sebelum mencetak.');
-      busy(pr, true); printData('plan.print', { year: d.year, planId: p.id }, p.version).then(function (r) { busy(pr, false); if (!r.ok) return toast(r.message || 'Ralat.'); printPlan(r, RT.codes); });
+      busy(pr, true, 'Menyediakan cetakan…'); printData('plan.print', { year: d.year, planId: p.id }, p.version).then(function (r) { busy(pr, false); if (!r.ok) return toast(r.message || 'Ralat.'); printPlan(r, RT.codes); });
     };
   }
   /** wait: tunggu jawapan pelayan (Muktamadkan). Tanpa wait: simpan optimistik (C4) — UI terus "Disimpan"; gagal → kembali "belum disimpan" + ralat. */
@@ -2010,6 +2010,46 @@
     };
   }
 
+  // 8A.1 — cetakan satu halaman. Telefon/Safari: @page dan jidar CSS tidak dipatuhi sepenuhnya dan pelayar menambah pengepala/kaki sendiri,
+  // jadi kelas print-mob memakai kotak selamat (potret 225 mm, landskap 138 mm; lihat app.css). Dokumen mengalir (rancangan, panduan,
+  // ringkasan) dikecilkan secukupnya sahaja; desktop tidak berubah jika kandungan sudah muat satu halaman.
+  var PF_BOX = { '': { d: [277, 188], m: [262, 138], p: [180, 225] }, pa: { d: [178, 263], m: [180, 225] }, rb: { d: [178, 255], m: [180, 225] } }; // [lebar, tinggi] mm
+  var PF_MIN = 0.5;
+  /** Chrome (desktop dan Android) mematuhi @page dan tidak perlu kotak selamat; semua pelayar iOS ialah WebKit. */
+  function printMobile() {
+    var n = navigator, u = n.userAgent || '';
+    return /iPhone|iPad|iPod|Android.*Firefox/i.test(u) || (/Macintosh/.test(u) && n.maxTouchPoints > 1) || (/Safari\//.test(u) && !/Chrome|Chromium|Edg|OPR|Firefox/i.test(u));
+  }
+  /** Skala terbesar (≤ 1) supaya #print-root muat dalam SEMUA kotak [lebar, tinggi] mm. Diukur di luar skrin dengan skala sebenar (--pz; pembalut tanpa skala = saiz fizikal). */
+  function printFit(root, boxes) {
+    var w = document.createElement('div'), mm = 96 / 25.4; w.className = 'p-measure';
+    document.body.appendChild(w); w.appendChild(root);
+    var ok = function (z) { root.style.setProperty('--pz', z); return boxes.every(function (b) { w.style.width = b[0] + 'mm'; return w.scrollHeight <= b[1] * mm; }); };
+    var lo = PF_MIN, hi = 1, z = 1;
+    if (!ok(1)) { for (var i = 0; i < 8; i++) { z = (lo + hi) / 2; if (ok(z)) lo = z; else hi = z; } z = Math.floor(lo * 1000) / 1000; }
+    root.style.removeProperty('--pz'); document.body.appendChild(root); w.remove();
+    return z;
+  }
+  function doPrint(kind) {
+    var root = $('#print-root'), b = document.body, mob = printMobile(), box = PF_BOX[kind];
+    var cls = ['printing'].concat(kind ? ['printing-' + kind] : [], mob ? ['print-mob'] : []);
+    var pg = document.getElementById('print-page'); if (pg) pg.remove();
+    root.classList.remove('p-fit'); root.classList.toggle('p-plan', !kind); root.style.cssText = '';
+    if (mob) { // peraturan @page tanpa nama: enjin yang mengabaikan halaman bernama tetap mendapat orientasi dan jidar yang betul
+      pg = document.createElement('style'); pg.id = 'print-page';
+      pg.textContent = '@page { size: A4 ' + (kind ? 'portrait' : 'landscape') + '; margin: 8mm 10mm; }'; document.head.appendChild(pg);
+    }
+    if (box) { // telefon: orientasi kertas tidak diketahui (tetapan pengguna), jadi rancangan mesti muat potret DAN landskap
+      var bx = mob ? [box.m].concat(box.p ? [box.p] : []) : [box.d], z = printFit(root, bx);
+      if (!kind && z < 1) { root.classList.add('p-fit'); z = printFit(root, bx); }
+      if (z < 1) root.style.setProperty('--pz', z);
+    }
+    b.classList.add.apply(b.classList, cls);
+    var done = function () { b.classList.remove.apply(b.classList, cls); window.removeEventListener('afterprint', done); };
+    window.addEventListener('afterprint', done);
+    setTimeout(function () { window.print(); }, 50);
+  }
+
   /** Cetakan: TEPAT templat GBK slaid 12 — 48 baris; tiada tarikh, tiada Minggu 5, tiada "Cuti". A4 landskap (css @page). */
   function printPlan(r, codes) {
     var P = {}, E = {}, V = {};
@@ -2032,10 +2072,7 @@
     root.innerHTML = '<table class="ptable"><thead><tr class="p-title"><th colspan="6">RANCANGAN TAHUNAN PROGRAM PEMBENTUKAN KARAKTER</th></tr><tr class="p-head"><th colspan="6">' + esc(h.schoolName) + ' · ' + esc(h.gradeLabel) + ' · ' + h.year + '</th></tr>' +
       '<tr class="p-cols"><th class="p-mon">BULAN</th><th class="p-wk">MINGGU</th><th>ELEMEN TERAS</th><th>NILAI</th><th>SENARAI AMALAN</th><th class="p-rm">ANGGARAN PERUNTUKAN (RM)</th></tr></thead>' +
       '<tbody>' + rows + '</tbody><tfoot><tr><td colspan="6" class="p-foot"><img src="' + ASSET + 'karis-logo-utama.svg" alt="KARIS" width="14" height="14"> KARIS · Berdasarkan templat penataran (Simulasi Peranan GBK, slaid 12)</td></tr></tfoot></table>';
-    document.body.classList.add('printing');
-    var done = function () { document.body.classList.remove('printing'); window.removeEventListener('afterprint', done); };
-    window.addEventListener('afterprint', done);
-    setTimeout(function () { window.print(); }, 50);
+    doPrint('');
   }
 
   // ------------------------------------------------------------ Iterasi 3: Pengurusan Kelas, Jadual Sesi, Borang Pelaksanaan Aktiviti
@@ -2218,10 +2255,7 @@
         }).join('') +
         '<p class="rb-note">Lengkap = ada borang Lengkap bagi amalan ini dalam tahun ' + r.year + '; Draf = borang masih Draf; Belum = tiada borang. Data guru ini sahaja; tiada data murid.</p>' +
         '<div class="rb-foot"><img src="' + ASSET + 'karis-logo-utama.svg" alt="KARIS" width="12" height="12"> ' + esc(r.label) + ' · Dijana melalui KARIS pada ' + esc(r.generatedAt) + '</div></div>';
-      document.body.classList.add('printing', 'printing-rb');
-      var done = function () { document.body.classList.remove('printing', 'printing-rb'); window.removeEventListener('afterprint', done); };
-      window.addEventListener('afterprint', done);
-      setTimeout(function () { window.print(); }, 50);
+      doPrint('rb');
     });
   }
 
@@ -2433,7 +2467,12 @@
         onSubmit($('#bnf'), function (v) { if (v.classId) { closeModal(); newForm(v.classId); } return Promise.resolve(); });
       };
       if ($('#bl-print')) $('#bl-print').onclick = function () { batchPrintModal(r); };
-      $all('[data-fprint]').forEach(function (b) { b.onclick = function () { busy(b, true); call('form.print', { year: r.year, rowId: b.dataset.fprint }).then(function (p) { busy(b, false); if (!p.ok) return toast(p.message); printForms(p); }); }; });
+      var fver = {}; r.forms.forEach(function (f) { fver[f.rowId] = f.version; });
+      var fp = function (id) { return { year: r.year, rowId: id }; };
+      // 8A.1: pramuat dari senarai — 3 borang terkini pada halaman ini, dan mana-mana borang sebaik butangnya disentuh.
+      if (BL.page === 1) $all('[data-fprint]').slice(0, 3).forEach(function (b) { printPre('form.print', fp(b.dataset.fprint), fver[b.dataset.fprint]); });
+      $all('[data-fprint]').forEach(function (b) { b.addEventListener('pointerdown', function () { printPre('form.print', fp(b.dataset.fprint), fver[b.dataset.fprint]); });
+        b.onclick = function () { busy(b, true, 'Menyediakan cetakan…'); printData('form.print', fp(b.dataset.fprint), fver[b.dataset.fprint]).then(function (p) { busy(b, false); if (!p.ok) return toast(p.message); printForms(p); }); }; });
     });
   };
   function batchPrintModal(r) {
@@ -2619,7 +2658,7 @@
       v.planItemId = it ? it.id : ''; v.element = elOf(v.practice); v.manualPractice = true; BF.dirty = true; bfRender();
     };
     $all('input[name="bf-el"]').forEach(function (x) { x.onchange = function () { bfCollect(); BF.dirty = true; bfRender(); }; });
-    var btn = function (id, fn) { var b = $(id); if (b) b.onclick = function () { busy(b, true); Promise.resolve(fn()).then(function () { busy(b, false); }, function () { busy(b, false); }); }; };
+    var btn = function (id, fn, lab) { var b = $(id); if (b) b.onclick = function () { busy(b, true, lab); Promise.resolve(fn()).then(function () { busy(b, false); }, function () { busy(b, false); }); }; };
     btn('#bf-save', function () {
       if (r.isNew) return bfSave().then(function (res) { if (bfAfter(res, 'Draf disimpan.')) bfReload(res.formId); });
       // C4: draf sedia ada — optimistik; gagal → borang kembali "belum disimpan" dengan ralat medan.
@@ -2675,7 +2714,7 @@
       return (BF.dirty ? UI.confirm({ title: 'Perubahan belum disimpan', body: 'Perubahan belum disimpan tidak akan dicetak.', ok: 'Cetak versi tersimpan', danger: false }) : Promise.resolve(true)).then(function (ok) { if (!ok) return;
         return printData('form.print', { year: r.year, rowId: r.form.rowId }, r.form.version).then(function (p) { if (!p.ok) return toast(p.message); printForms(p); });
       });
-    });
+    }, 'Menyediakan cetakan…');
     bfPre();
     $all('[data-ver]').forEach(function (b) { b.onclick = function () { bfReload(r.form.id, b.dataset.ver); }; });
     bfBankBind(r, v);
@@ -2698,10 +2737,7 @@
     var root = $('#print-root');
     if (!root) { root = document.createElement('div'); root.id = 'print-root'; document.body.appendChild(root); }
     root.innerHTML = '<div class="fp-doc">' + sheets + '</div>';
-    document.body.classList.add('printing', 'printing-bpa');
-    var done = function () { document.body.classList.remove('printing', 'printing-bpa'); window.removeEventListener('afterprint', done); };
-    window.addEventListener('afterprint', done);
-    setTimeout(function () { window.print(); }, 50);
+    doPrint('bpa');
   }
 
   // ------------------------------------------------------------ Super Admin: Senarai Sekolah (tab Tetapan Sistem)
@@ -3161,7 +3197,7 @@
       };
       if ($('#bd-cty')) $('#bd-cty').onclick = function () { bkCopyToYear('ACT', it, r.year); };
       if ($('#bd-print')) printPre('bank.act.print', { year: r.year, id: it.id }, it.rowVersion || 0);
-      if ($('#bd-print')) $('#bd-print').onclick = function () { printData('bank.act.print', { year: r.year, id: it.id }, it.rowVersion || 0).then(function (p) { if (!p.ok) return toast(p.message); printGuide(p); }); };
+      if ($('#bd-print')) $('#bd-print').onclick = function () { var b = this; busy(b, true, 'Menyediakan cetakan…'); printData('bank.act.print', { year: r.year, id: it.id }, it.rowVersion || 0).then(function (p) { busy(b, false); if (!p.ok) return toast(p.message); printGuide(p); }); };
       $all('[data-ws]').forEach(function (b) { b.onclick = function () { BK.sel = { type: 'WS', id: b.dataset.ws, year: r.year }; go('bank-lk-butiran'); }; });
     });
   };
@@ -3527,10 +3563,7 @@
     var root = $('#print-root');
     if (!root) { root = document.createElement('div'); root.id = 'print-root'; document.body.appendChild(root); }
     root.innerHTML = '<div class="lk-doc">' + wsSheetHtml(it, school || '', showFoot) + '</div>';
-    document.body.classList.add('printing', 'printing-lk');
-    var done = function () { document.body.classList.remove('printing', 'printing-lk'); window.removeEventListener('afterprint', done); };
-    window.addEventListener('afterprint', done);
-    setTimeout(function () { window.print(); }, 50);
+    doPrint('lk');
   }
   function printGuide(p) {
     var root = $('#print-root');
@@ -3540,10 +3573,7 @@
       '<h1 class="pa-h">' + esc(it.title) + '</h1><p class="pa-src">' + esc(it.srcLabel) + (tcode(it.code) ? ' · ' + esc(it.code) : '') + (it.status && it.status !== 'PUBLISHED' ? ' · ' + esc(it.statusLabel) : '') + '</p>' +
       actBodyHtml(p) + '<div class="pa-foot"><img src="' + ASSET + 'karis-logo-utama.svg" alt="KARIS" width="12" height="12"> Dijana melalui KARIS</div></div>';
     $all('#print-root button').forEach(function (b) { b.outerHTML = esc(b.textContent); });
-    document.body.classList.add('printing', 'printing-pa');
-    var done = function () { document.body.classList.remove('printing', 'printing-pa'); window.removeEventListener('afterprint', done); };
-    window.addEventListener('afterprint', done);
-    setTimeout(function () { window.print(); }, 50);
+    doPrint('pa');
   }
 
   // ---------- Cipta / salin / sunting lembaran kerja (fail ATAU salinan berstruktur; PD-4-9)
