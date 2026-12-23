@@ -55,6 +55,7 @@
     if (tok && tok !== S.token) return new Promise(function () {}); // E-3: jawapan sesi lama selepas log keluar segera tidak menyentuh sesi baharu
     if (res && res.code === 'SESSION_EXPIRED' && S.token) { endSession('Sesi anda telah tamat. Sila log masuk semula.'); throw res; }
     if (res && res.code === 'MUST_CHANGE_PASSWORD') { renderMustChange(); throw res; }
+    if (res && res.code === 'PRIVACY_REQUIRED') { privacyGate().then(function (ok) { if (ok) toast('Terima kasih. Sila ulang tindakan tadi.'); }); throw res; }
     // Iterasi 3B: respons bacaan bagi halaman yang telah ditinggalkan tidak dipaparkan (elak kandungan halaman lain tertulis ganti).
     if (!write && seq !== S.pageSeq) return new Promise(function () {});
     // K50: ulangan yang dijawab dengan hasil ringkas (ID dan versi sahaja) → muat semula skrin daripada pelayan.
@@ -465,6 +466,7 @@
       if (!res.ok) return renderLogin(res.message, 'err');
       S.me = res.me;
       if (res.me.mustChange) return renderMustChange();
+      if (res.privacy) return privacyGate(res.privacy).then(function (ok) { if (ok) startSession(token); });
       S.nav = res.nav || []; S.years = res.years || null; S.dash = res.dashboard; S.sub = res.sub || (res.dashboard && res.dashboard.subscription); S.idleMin = res.idleMinutes || 60;
       S.lastAct = Date.now();
       renderShell();
@@ -472,7 +474,47 @@
       setTimeout(preload, res.dashboard ? 300 : 1500); // E-1: Dashboard dahulu, kemudian pramuat skrin lain
     }).catch(function () {});
   }
+  /** K44: notis privasi berubah → guru mesti membaca dan bersetuju sebelum meneruskan. Pelayan menolak semua tindakan lain sehingga itu. */
+  var pvOpen = null;
+  function privacyGate(notice) {
+    if (pvOpen) return pvOpen;
+    pvOpen = (notice ? Promise.resolve(notice) : call('public.privacy')).then(function (n) {
+      if (!n || !n.text) return false;
+      return new Promise(function (resolve) {
+        var root = document.createElement('div'); root.className = 'modal-bg'; root.id = 'pv-gate';
+        root.innerHTML = '<div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="pv-t"><h2 id="pv-t">Notis privasi dikemas kini</h2>' +
+          '<p>Sila baca notis privasi versi ' + esc(n.version) + ' dan nyatakan persetujuan anda untuk terus menggunakan KARIS.</p>' +
+          (n.label ? '<p class="small"><span class="badge warn">' + esc(n.label) + '</span></p>' : '') +
+          '<div class="notice pre privacy-box" tabindex="0" role="region" aria-label="Notis privasi">' + esc(n.text) + '</div>' +
+          '<div class="field check mt12"><input type="checkbox" id="pv-ok"><label for="pv-ok">Saya telah membaca dan bersetuju dengan notis privasi KARIS.</label></div>' +
+          '<div class="error" id="pv-err" role="alert"></div>' +
+          '<div class="modal-actions"><button type="button" class="btn" id="pv-out">Log keluar</button><button type="button" class="btn primary" id="pv-go" disabled>Setuju dan teruskan</button></div></div>';
+        document.body.appendChild(root);
+        var q = function (s) { return root.querySelector(s); };
+        var key = function (e) {
+          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); return; } // wajib: tidak boleh ditutup tanpa keputusan
+          if (e.key !== 'Tab') return;
+          var f = Array.prototype.filter.call(root.querySelectorAll('[tabindex="0"],input,button'), function (x) { return !x.disabled; }), a = f[0], z = f[f.length - 1];
+          if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); } else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); }
+        };
+        var done = function (ok) { document.removeEventListener('keydown', key, true); root.remove(); pvOpen = null; resolve(ok); };
+        document.addEventListener('keydown', key, true);
+        q('#pv-ok').onchange = function () { q('#pv-go').disabled = !this.checked; };
+        q('#pv-out').onclick = function () { done(false); logout(); };
+        q('#pv-go').onclick = function () {
+          var b = q('#pv-go'); b.disabled = true; b.textContent = 'Menyimpan…'; q('#pv-err').textContent = '';
+          call('privacy.accept', { accepted: true, version: n.version }, { write: true }).then(function (r) {
+            if (r.ok) return done(true);
+            b.disabled = false; b.textContent = 'Setuju dan teruskan'; q('#pv-err').textContent = r.message || 'Persetujuan tidak dapat disimpan. Cuba lagi.';
+          }).catch(function () { done(false); });
+        };
+        q('.privacy-box').focus();
+      });
+    }).catch(function () { pvOpen = null; return false; });
+    return pvOpen;
+  }
   function endSession(msg, kind) {
+    var pg = $('#pv-gate'); if (pg) { pg.remove(); pvOpen = null; }
     S.token = null; S.me = null; store('karis.t', null);
     RC.map = {}; RC.tok = null; RC.gen++;
     renderLogin(msg, kind || 'info');
@@ -922,7 +964,7 @@
         field({ name: 'code', label: 'Kod 6 digit daripada e-mel baharu', extra: ' inputmode="numeric" maxlength="6"' }) +
         '<button class="btn primary" type="submit">Sahkan e-mel</button></form></div>' +
         '<div class="section"><h2>Tukar kata laluan</h2><p class="small muted">Selepas kata laluan ditukar, semua sesi ditamatkan dan anda perlu log masuk semula.</p>' + changePwForm() + '</div>' +
-        '<div class="section"><h2>Notis privasi</h2><p class="small muted">Anda bersetuju dengan notis privasi versi ' + esc(p.privacyVersion || '-') + ' semasa pendaftaran.</p>' +
+        '<div class="section"><h2>Notis privasi</h2><p class="small muted">Anda bersetuju dengan notis privasi versi ' + esc(p.privacyVersion || '-') + '.</p>' +
         '<button class="btn sm" data-go="privasi">Baca notis privasi</button></div>');
       var version = p.version;
       bindGo();
@@ -1142,6 +1184,28 @@
           });
         });
       };
+      /** 8B (D6): padam akaun secara kekal. Butang aktif hanya apabila nama pengguna sepadan; pelayan menyemaknya sekali lagi. */
+      var delAcc = function (t) {
+        toast('Memuatkan maklumat akaun…');
+        call('admin.accountDeletePreview', { teacherId: t.id }).then(function (r) {
+          if (!r.ok) return toast(r.message || 'Maklumat akaun tidak dapat dimuatkan.');
+          openModal('<h2>Padam akaun secara kekal?</h2><form id="delf" novalidate autocomplete="off"><div class="form-alert hidden" role="alert"></div>' +
+            '<p><b>' + esc(r.fullName) + '</b> (' + esc(r.username) + ')</p><ul>' + r.counts.map(function (c) { return '<li>' + esc(tcase1(c.label)) + ': ' + c.n + '</li>'; }).join('') + '</ul>' +
+            (r.activeSub ? '<div class="alert warn">Langganan ' + esc(r.activeSub.packageName) + ' masih aktif hingga ' + esc(fmtDate(r.activeSub.endDate)) + '. Langganan ini turut dipadam.</div>' : '') +
+            '<div class="alert err">Tindakan ini tidak boleh dibatalkan. Semua data guru ini akan dipadam secara kekal. Guru perlu mendaftar semula untuk menggunakan KARIS.</div>' +
+            field({ name: 'username', label: 'Taip nama pengguna guru ini untuk mengesahkan', extra: ' autocapitalize="none" spellcheck="false"', autocomplete: 'off' }) +
+            '<div class="modal-actions"><button type="button" class="btn" id="delno">Batal</button><button type="submit" class="btn danger" id="delgo" disabled>Padam kekal</button></div></form>');
+          $('#delno').onclick = closeModal;
+          $('#f-username').oninput = function () { $('#delgo').disabled = this.value.trim().toLowerCase() !== r.username.toLowerCase(); };
+          onSubmit($('#delf'), function (d, form) {
+            return call('admin.accountDelete', { teacherId: t.id, username: d.username }, { write: true }).then(function (res) {
+              if (!res.ok) return showErrors(form, res);
+              closeModal(); toast(res.status === 'DONE' ? 'Akaun telah dipadam secara kekal.' : 'Pemadaman bermula dan akan diselesaikan secara automatik.'); go('sa-guru');
+            });
+          });
+        });
+      };
+      var tcase1 = function (s) { return s.charAt(0).toUpperCase() + s.slice(1); };
       content('<div class="section">' + UI.filterBar('<form class="fbar-main" id="tq" role="search"><input type="search" name="q" aria-label="Cari guru" placeholder="Cari nama, nama pengguna, e-mel atau sekolah" value="' + esc(saTeacherState.q) + '"><button class="btn" type="submit">Cari</button></form>') +
         UI.table({
           caption: 'Senarai akaun guru', empty: 'Tiada guru dijumpai.', rows: r.rows, label: function (t) { return t.fullName; },
@@ -1154,12 +1218,13 @@
             { label: 'Log masuk terakhir', w: 15, prio: 3, html: function (t) { return '<span class="small nowrap">' + esc(t.lastLogin ? fmtDate(t.lastLogin) : 'Belum pernah') + '</span>'; } }
           ],
           actions: function (t) {
+            if (t.status === 'DELETING') return [];
             return [
               { label: 'Urus langganan', run: function () { saSubsFor = t.id; go('sa-langganan'); } },
               { label: 'Tetap semula kata laluan', run: function () { resetPw(t); } },
               t.status === 'ACTIVE' ? { label: 'Nyahaktif akaun', risky: true, run: function () { setStatus(t, 'DEACTIVATED'); } }
                 : { label: 'Aktifkan akaun', run: function () { setStatus(t, 'ACTIVE'); } }
-            ];
+            ].concat(t.status === 'DEACTIVATED' ? [{ label: 'Padam kekal', risky: true, run: function () { delAcc(t); } }] : []);
           }
         }) + UI.pager({ page: r.page, pages: pages, total: r.total, unit: 'guru', prev: 'pprev', next: 'pnext' }) + '</div>');
       $('#tq').onsubmit = function (e) { e.preventDefault(); saTeacherState = { q: e.target.q.value, page: 1 }; go('sa-guru'); };
