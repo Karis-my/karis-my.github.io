@@ -54,4 +54,7 @@ if (DEV) edit('README.md', [[/\*\*https:\/\/karis-my\.github\.io\/\*\*/, '**http
   [/buka https:\/\/karis-my\.github\.io\//g, 'buka https://karis-my-dev.github.io/']]);
 const cfg = fs.readFileSync(path.join(DST, 'js/config.js'), 'utf8');
 if (!DEV && !/PROD: 'https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec'/.test(cfg)) throw new Error('URL API PROD belum ditetapkan dalam config.js');
+// Versi mesti sama dalam sw.js, config.js dan ?v= index.html (jika tidak, halaman memuat semula sendiri).
+const vCfg = (/APP_VERSION: '([\d.]+)'/.exec(cfg) || [])[1], vIdx = [...new Set([...fs.readFileSync(path.join(DST, 'index.html'), 'utf8').matchAll(/\?v=([\d.]+)/g)].map(m => m[1]))];
+if (vCfg !== swVer || vIdx.some(v => v !== swVer)) throw new Error('Versi tidak sepadan: sw ' + swVer + ', config ' + vCfg + ', index ' + vIdx);
 console.log('build-web ' + mode + ' → ' + DST + ' (SW karis-' + (DEV ? 'dev' : 'prod') + '-' + swVer + ')');
