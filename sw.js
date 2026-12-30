@@ -11,7 +11,7 @@
  * Tiada data guru atau murid disimpan dalam Cache Storage.
  */
 'use strict';
-var VERSION = 'karis-prod-10.9';
+var VERSION = 'karis-prod-10.10';
 var VER = VERSION.replace(/^karis-[a-z]+-/, '');
 var SHELL = [
   './',
